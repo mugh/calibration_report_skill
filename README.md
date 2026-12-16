@@ -1,68 +1,122 @@
 # calibration_report_skill
 
-Skill untuk menyusun laporan kalibrasi (sertifikat DOCX/PDF + lembar perhitungan/traceability) dari data alat, data sertifikat standard, pembacaan, komponen uncertainty dari user, kondisi lingkungan, dan template laporan.
+A skill for producing calibration reports (certificate DOCX/PDF + calculation/traceability sheets) from instrument data, standard certificate data, readings, user-supplied uncertainty components, environmental conditions, and a report template.
 
-Perhitungan tidak dibulatkan manual: semua aritmetika, interpolasi koreksi, GUM uncertainty, CMC floor, konformitas opsional, dan render dokumen dilakukan oleh script Python di repo ini.
+No arithmetic is done by hand: corrections, GUM uncertainty, CMC floor, optional conformity, and document rendering are all executed by the Python scripts in this repo.
 
-## Alur kerja
+## Workflow
 
 ![Calibration Report Skill workflow](docs/workflow.svg)
 
-Sumber editable draw.io: [`docs/workflow.drawio`](docs/workflow.drawio) — buka di [app.diagrams.net](https://app.diagrams.net/) atau draw.io desktop.
+Editable draw.io source: [`docs/workflow.drawio`](docs/workflow.drawio) — open it in [app.diagrams.net](https://app.diagrams.net/) or draw.io desktop.
 
-Ringkasnya:
+In short:
 
-1. **AI Agent** hanya memilah dan mengorganisasi data: membaca data user/database standard, memetakan unit, role standard/environment, components, sections, profile, dan template menjadi input JSON. AI tidak menghitung manual.
-2. **`compute.py`** melakukan semua perhitungan: koreksi standard (linear/nearest), konversi, deviasi/koreksi, GUM uncertainty, CMC, conformity, environment. Output: `result.json`. Jika `ok=false`, AI menampilkan `blockers` dan berhenti.
-3. **`render.py`** mengisi placeholder template, clone blok multi-section, trim baris, lalu ekspor DOCX + PDF. **`calc.py`** membuat lembar bukti perhitungan (DOCX + PDF), memakai hook `calc` profile bila ada.
-4. **AI Agent** melakukan QA: cek leftover token, jumlah halaman, tabel, dan mencocokkan beberapa baris ke `result.json` (bukan menghitung ulang manual), lalu melaporkan path file.
+1. **The AI agent only sorts and organizes data**: reads the user's data / standard database, maps units, roles (standard vs environment), uncertainty components, sections, profile, and template into an input JSON. No manual calculation.
+2. **`compute.py` performs all calculations**: standard corrections (linear interpolation or nearest point), unit conversion, deviation/correction, GUM uncertainty, CMC, conformity, and environment budgets. Output: `result.json`. If `ok=false`, the agent shows `blockers` and stops.
+3. **`render.py`** fills the template placeholders, clones multi-section blocks, trims unused rows, and exports DOCX + PDF. **`calc.py`** builds the calculation evidence sheet (DOCX + PDF), using a profile `calc` hook when present.
+4. **The AI agent performs QA**: checks leftover tokens, page count, tables, and compares sample rows against `result.json` (not recomputing by hand), then reports file paths.
 
-Profile `time` juga Python: logika khususnya ada di `profiles/time/hooks.py`, dipanggil oleh `compute.py`/`calc.py`. AI boleh menulis profile baru sebagai kode, tapi perhitungannya tetap dieksekusi script.
+Profiles such as `time` are also Python code (`profiles/time/hooks.py`), called by `compute.py` / `calc.py`. The agent may write a new profile as code, but all calculations are still executed by the scripts.
 
-## Fitur
+## Features
 
-- **Koreksi standard**: interpolasi linear (default) atau titik terdekat (`correction_method: "nearest"`), tanpa ekstrapolasi.
-- **Deviasi/koreksi** dengan `result_mode` per section.
-- **Konversi satuan eksplisit** (`from`, `to`, `factor`); CMC tidak berlaku saat konversi aktif.
-- **GUM uncertainty**: repeatability Type A, komponen Type B dari user, `u_c`, Welch–Satterthwaite, `k`, `U` 2 significant figures, CMC floor.
-- **Budget lingkungan terpisah**: suhu dan kelembapan dengan raw reading, mean, `U`.
-- **Per-point tolerance** (tetap atau persen setpoint) dan conformity opsional (simple acceptance / guard band).
-- **Multi-section**: satu laporan untuk beberapa fungsi/range, tiap section punya unit, standard, komponen, CMC, toleransi, conformity, resolusi, dan result mode sendiri.
-- **Flexible readings**: jumlah bacaan UUT dan standard bebas per titik.
-- **Placeholder lengkap**: scalar, row, raw eksplisit (`S#`, `U#`), raw gabungan (`STD_RAW`, `UUT_RAW`), generic `RAW*`, `% error`/`% result`, environment, additional reference.
-- **Template multi-section**: blok `[[SECTION_BEGIN]] ... [[SECTION_END]]` di-clone otomatis per section; section setelah pertama mulai halaman baru.
-- **Auto-trim baris**: baris data hasil/titik (`R#`) dan row group profile (`SEC_`, `MIN_`, `HOUR_`, ...) dihapus otomatis bila melebihi jumlah data.
-- **Profile layer**: `general` jadi core; profile lain dapat menambah defaults, hook validasi/hitung, token khas, registry token, template, dan calc sendiri lewat contract di `references/profile-contract.md`.
-- **Contoh profile `time`**: kalibrasi stopwatch/timer dari raw start/end time UUT + standard frequency generator dan counter timer, relative accuracy, tampilan `count_up` / `timing_accuracy`.
+- **Standard corrections**: linear interpolation (default) or nearest certificate point (`correction_method: "nearest"`); never extrapolates.
+- **Deviation/correction** with `result_mode` per section.
+- **Explicit unit conversion** (`from`, `to`, `factor`); CMC is not applied when conversion is active.
+- **GUM uncertainty**: Type A repeatability, user-supplied Type B components, `u_c`, Welch–Satterthwaite, `k`, `U` with 2 significant figures, CMC floor.
+- **Separate environment budget**: temperature and humidity with raw readings, mean, and `U`.
+- **Per-point tolerance** (fixed or percent of setpoint) and optional conformity (simple acceptance / guard band).
+- **Multi-section**: one report for several functions/ranges; each section has its own unit, standards, components, CMC, tolerance, conformity, resolution, and result mode.
+- **Flexible readings**: independent reading counts for UUT and standard at each point.
+- **Complete placeholders**: scalar, row, explicit raw (`S#`, `U#`), joined raw (`STD_RAW`, `UUT_RAW`), generic `RAW*`, `% error` / `% result`, environment, and additional reference.
+- **Multi-section templates**: `[[SECTION_BEGIN]] ... [[SECTION_END]]` blocks are cloned per section; clones after the first start on a new page.
+- **Automatic row trimming**: result/point rows (`R#`) and profile row groups (`SEC_`, `MIN_`, `HOUR_`, ...) beyond the data count are removed automatically.
+- **Profile layer**: `general` is the core; other profiles add defaults, validation/computation hooks, profile-specific tokens, a token registry, templates, and optional calculation sheets via the contract in `references/profile-contract.md`.
+- **Reference `time` profile**: stopwatch/timer calibration from raw start/end times of UUT and frequency-generator + counter-timer standards, relative accuracy, with `count_up` / `timing_accuracy` presentation.
+
+## What the default `general` profile can do
+
+`general` is the full calibration engine, not a toy fallback. It covers ordinary calibrations where the data consists of standard certificate corrections and instrument readings, without any instrument-specific formula:
+
+- Any measured quantity with a single section, or several functions/ranges through `sections[]`.
+- Multiple correction standards with linear interpolation or nearest-point lookup, per standard or per section.
+- Explicit unit conversion (`standard unit -> UUT unit`) including frequency/rotary/ratio conversions defined as `factor`; CMC automatically disabled when conversion is active.
+- Deviation or correction result mode per section, per-point tolerance, and optional conformity (simple or guard band).
+- Full GUM budget: repeatability from repeated readings, UUT/standard resolution, certificate uncertainty, drift (numeric or formula), uniformity, stability, fixed/user values, Welch–Satterthwaite, CMC floor, and `U` with 2 significant figures.
+- Flexible reading counts on the UUT and standard sides; raw readings can be shown explicitly, joined, or through generic `RAW*` tokens.
+- Separate temperature/humidity environment budget with raw, mean, and `U`.
+- `% error` / `% result` tokens against the corrected standard, setpoint, or UUT reading.
+- Single-section (base or custom template) and multi-section reports with marker blocks, automatic row trimming, and DOCX/PDF output; calculation evidence sheet with no PASS/FAIL conclusions.
+- Strict hard rules: no extrapolation, expired standard certificates block the report, user-supplied uncertainty components only, environment budget kept separate, conformity optional, multi-section reports are all-or-nothing.
+
+If a calibration needs a different raw input shape, a special calculation model, or a different presentation, that is when a profile is useful.
+
+## Why profiles?
+
+A profile is an extension layer for a specific instrument type or domain. It lets you change three things without forking the core engine:
+
+1. **Raw input shape** — for example the `time` profile reads start/end times for UUT and standard instead of plain reading lists.
+2. **Calculation model** — profile hooks can derive frequencies, corrections, relative accuracy, and scaled deviations, while still using the core correction lookup, GUM combination, rounding, and hard rules.
+3. **Presentation** — profile-specific placeholders (`profile_tokens`), a token registry in `profile.json`, presentation variants, templates, and a custom calculation-sheet hook (`calc`).
+
+Important boundaries:
+
+- Uncertainty components are **never hardcoded** in a profile. They come from the user's `components[]` input, exactly like `general`; samples in a profile test are only illustrations. Missing components block the report.
+- A profile may provide defaults (unit, quantity, correction method, procedure) but explicit user input always wins.
+- Profiles cannot bypass core rules: no extrapolation, expired certificate blocks, `U` with 2 significant figures, no fabricated components.
+
+Validate a profile with:
+
+```bash
+python scripts/profile_check.py <name>
+```
+
+The checker verifies the manifest, `result_schema_version`, hook functions, token registry (`tokens.scalars` / `tokens.row_groups`), and runs all test inputs in the profile folder.
+
+## Extending for a specific calibration
+
+If you need a calibration that `general` does not cover, you can ask another AI agent to add a profile instead of modifying the core:
+
+1. Give the agent the raw input example, the calculation formula, the uncertainty component list/sample, and the desired report layout.
+2. Ask it to create `profiles/<name>/` following `references/profile-contract.md`:
+   - `profile.json` with defaults, presentation variants, token registry, hooks list;
+   - `hooks.py` with `validate`, `compute`, and optional `calc`;
+   - `tests/input.example.json` (plus expected notes);
+   - `notes.md` documenting formulas, assumptions, limitations, and tokens.
+3. Run `python scripts/profile_check.py <name>` until it passes.
+4. Use `"profile": "<name>"` in the input JSON for compute, render, and calculation sheet.
+
+`compute` and `calc` remain in Python; the agent only writes/maps the profile code and input data. Examples and profiles should document every profile token in the manifest registry.
 
 ## Requirements
 
-1. **Python 3.8+** (standard library saja, tanpa `pip install`).
-2. **officecli CLI** untuk mengedit/membaca DOCX. Script mencari:
+1. **Python 3.8+** (standard library only, no `pip install`).
+2. **officecli CLI** for DOCX editing/reading. Scripts resolve:
    1. environment variable `OFFICECLI`,
-   2. binary `officecli` / `officecli.exe` di `PATH`,
-   3. path legacy Windows `C:\Users\MUGHN\.config\opencode\bin\officecli.exe`.
-3. **PDF export** memakai:
-   - Windows: Microsoft Word + PowerShell COM (`Word.Application`), lalu
+   2. `officecli` / `officecli.exe` on `PATH`,
+   3. legacy Windows path `C:\Users\MUGHN\.config\opencode\bin\officecli.exe`.
+3. **PDF export** uses:
+   - Windows: Microsoft Word + PowerShell COM (`Word.Application`), then
    - fallback: LibreOffice headless (`soffice` / `libreoffice`).
-   Tanpa keduanya, DOCX tetap terbentuk dan script keluar dengan pesan jelas.
-4. **Database standard (opsional)**: workflow agent bisa membaca `supabase-lab` / Recall System. Script Python tidak mengakses database; jika database tidak tersedia, masukkan data standard secara manual.
+   Without either, the DOCX is still produced and the script exits with a clear message.
+4. **Standards database (optional)**: the agent workflow can read `supabase-lab` / Recall System. The Python scripts do not access the database; if it is unavailable, ask the user to supply standard data manually.
 
-## Instalasi
+## Installation
 
-Copy folder skill ke direktori skills OpenCode, misalnya:
+Copy the skill folder into your OpenCode skills directory, for example:
 
 ```text
 ~/.config/opencode/skills/laporan-kalibrasi/
 ```
 
-Atau clone repo:
+Or clone this repo:
 
 ```bash
 git clone https://github.com/mugh/calibration_report_skill.git calibration_report_skill
 ```
 
-Set lokasi officecli bila belum ada di `PATH`:
+Set the officecli path if it is not on `PATH`:
 
 ```powershell
 $env:OFFICECLI = "C:\path\to\officecli.exe"
@@ -72,25 +126,25 @@ $env:OFFICECLI = "C:\path\to\officecli.exe"
 export OFFICECLI=/path/to/officecli
 ```
 
-Cek profile contoh:
+Check the example profile:
 
 ```bash
 python scripts/profile_check.py time
 ```
 
-## Cara pakai
+## Usage
 
-Jalankan dari folder skill (folder yang berisi `SKILL.md`).
+Run from the skill folder (the folder containing `SKILL.md`).
 
-### 1. Hitung
+### 1. Compute
 
 ```bash
 python scripts/compute.py input.json -o result.json
 ```
 
-Jika `result.ok` false, tampilkan `blockers` ke user dan berhenti.
+If `result.ok` is false, show `blockers` to the user and stop.
 
-### 2. Render sertifikat
+### 2. Render the certificate
 
 Base template:
 
@@ -99,7 +153,7 @@ python scripts/render.py --input input.json --result result.json \
   --out "Laporan_<nomet>_<YYYYMMDD>.docx" --pdf
 ```
 
-Template custom:
+Custom template:
 
 ```bash
 python scripts/render.py --input input.json --result result.json \
@@ -107,7 +161,7 @@ python scripts/render.py --input input.json --result result.json \
   --out "Laporan_<nomet>_<YYYYMMDD>.docx" --pdf
 ```
 
-Multi-section memakai template custom dengan marker:
+Multi-section templates use marker blocks:
 
 ```text
 [[SECTION_BEGIN]]
@@ -116,26 +170,26 @@ Multi-section memakai template custom dengan marker:
 [[SECTION_END]]
 ```
 
-### 3. Lembar perhitungan/traceability
+### 3. Calculation/traceability sheet
 
 ```bash
 python scripts/calc.py --input input.json --result result.json \
   --out "Laporan_<nomet>_<YYYYMMDD>_perhitungan.pdf"
 ```
 
-Lembar perhitungan adalah bukti hitung internal, bukan sertifikat, dan tidak memuat PASS/FAIL atau kesimpulan conformity. Profile dapat mendefinisikan hook `calc` untuk format fleksibel (misal paragraf naratif tanpa tabel).
+The calculation sheet is internal calculation evidence, not a certificate, and contains no PASS/FAIL or conformity conclusions. A profile may define a `calc` hook for flexible content (for example narrative paragraphs instead of tables).
 
-### 4. Profile
+### 4. Profiles
 
 ```bash
 python scripts/compute.py profiles/time/tests/input.example.json -o result.json
 python scripts/profile_check.py time
 ```
 
-Detail contract profile: `references/profile-contract.md`.
-Contoh implementasi: `profiles/time/`.
+Profile contract: `references/profile-contract.md`.
+Reference implementation: `profiles/time/` (notes in `profiles/time/notes.md`).
 
-## Struktur repo
+## Repository structure
 
 ```text
 .
@@ -169,24 +223,24 @@ Contoh implementasi: `profiles/time/`.
 
 ## Hard rules
 
-- Tidak ada ekstrapolasi. Bacaan di luar range sertifikat = blocker.
-- Sertifikat standard expired menghentikan seluruh laporan.
-- Komponen uncertainty wajib dari user; profile tidak boleh menambah komponen yang tidak diberikan user.
-- `U` dilaporkan 2 significant figures.
-- Budget lingkungan terpisah dari `u_c` kalibrasi.
-- Conformity opsional.
-- Template custom harus DOCX; template base hanya untuk satu section.
-- Laporan multi-section bersifat all-or-nothing: satu section blocked berarti laporan blocked.
-- Profile tidak boleh mengubah hard rule core.
+- Never extrapolate. A reading outside the certificate range is a blocker.
+- An expired standard certificate stops the whole report.
+- Uncertainty components must come from the user; a profile must not add components the user did not supply.
+- Report `U` with 2 significant figures.
+- The environment budget is separate from calibration `u_c`.
+- Conformity is optional.
+- A custom template must be DOCX; the base template supports one section only.
+- A multi-section report is all-or-nothing: one blocked section blocks the whole report.
+- Profiles cannot bypass core hard rules.
 
-## Referensi
+## References
 
-- Schema input, aritmetika, dan pesan error: `references/input-schema.md`
-- Daftar placeholder template: `references/placeholders.md`
-- Contract dan panduan membuat profile: `references/profile-contract.md`
-- Catatan profile time: `profiles/time/notes.md`
-- Workflow agent lengkap: `SKILL.md`
+- Input schema, arithmetic, and error messages: `references/input-schema.md`
+- Template placeholder list: `references/placeholders.md`
+- Profile contract and expansion guide: `references/profile-contract.md`
+- Time profile notes: `profiles/time/notes.md`
+- Full agent workflow: `SKILL.md`
 
 ## Status
 
-Core `general` sudah stabil untuk satu atau multi-section, termasuk konversi, flexible readings, dan environment. Profile `time` adalah referensi implementasi untuk perluasan profile berikutnya.
+The `general` core is stable for single and multi-section calibrations, including conversion, flexible readings, and environment. The `time` profile is the reference implementation for future profile expansion.
