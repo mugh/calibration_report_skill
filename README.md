@@ -220,6 +220,96 @@ python scripts/compute.py profiles/time/tests/input.example.json -o result.json
 Profile contract: `references/profile-contract.md`.
 Reference implementation: `profiles/time/` (notes in `profiles/time/notes.md`).
 
+## Building templates and using placeholders
+
+A template is a normal DOCX. Put `{{TOKEN}}` placeholders in body paragraphs or table cells; the renderer replaces them with values from `result.json`. The full token list is in `references/placeholders.md`.
+
+Placeholders are optional: there is no mandatory token gate. A template with only the tokens it needs works; fields not present in the template simply stay absent. Unknown tokens are left as-is in the output and reported in `leftover_tokens`/`warnings`, so remove or fix them.
+
+### Creating a single-section template
+
+1. Create a DOCX (Word, LibreOffice, or Google Docs export) with your layout: header info table, result table, signature, footer, etc.
+2. Type placeholders directly in cells, for example:
+
+   ```text
+   Instrument: {{NAMA}}        Nomet: {{NOMET}}
+   Serial Number: {{SN}}       Date: {{TGL_KAL}}
+   Certificate No.: {{CERT_NO}}
+   ```
+
+   Result table header and one row template:
+
+   ```text
+   Set Point ({{UNIT}}) | Inst ({{UNIT}}) | Standard ({{UNIT}}) | {{RESULT_LABEL}} ({{UNIT}}) | U ({{UNIT}})
+   {{R1_SP}} | {{R1_UUT}} | {{R1_STD}} | {{R1_RES}} | {{R1_UNC}}
+   {{R2_SP}} | {{R2_UUT}} | {{R2_STD}} | {{R2_RES}} | {{R2_UNC}}
+   ```
+
+3. Keep each `{{TOKEN}}` inside one Word run (type it in one go; avoid editing the middle of a token). Split tokens can be missed by the DOCX find/replace and then show up as leftover tokens.
+4. Render:
+
+   ```bash
+   python scripts/render.py --input input.json --result result.json \
+     --template "my-template.docx" --out "Laporan.docx" --pdf
+   ```
+
+5. Check the JSON output: `leftover_tokens` should be empty, and `warnings` should not report truncated raw readings or missing rows.
+
+Rows are auto-trimmed: a table row whose `R#` tokens all point past the number of points is removed, so a 10-row table works for 2, 3, or 10 points. If the template has fewer row placeholders than points, the renderer warns and the extra points are not shown; add rows or use the base template (up to 10 points).
+
+### Placeholder categories
+
+| Category | Examples | Notes |
+|---|---|---|
+| Instrument/common scalars | `{{NAMA}}`, `{{MEREK}}`, `{{SN}}`, `{{TIPE}}`, `{{RANGE}}`, `{{RESOLUSI}}`, `{{TGL_TERIMA}}`, `{{TGL_KAL}}`, `{{TEKNISI}}`, `{{APPROVER}}` | Static info from input JSON |
+| Certificate/reference | `{{CERT_NO}}` (alias `{{NO_CERT}}`), `{{UUT_NO_CERT}}`, `{{STD_NO_CERT}}`, `{{ADDITIONAL_REFERENCE}}` (alias `{{REFERENSI_TAMBAHAN}}`), `{{PROSEDUR}}` | Report certificate number is user-supplied, never derived |
+| Standard/tolerance/conformity | `{{INSTRUMEN}}` (all standards incl. environment), `{{INSTRUMEN_KOREKSI}}`, `{{INSTRUMEN_ENV}}`, `{{STD_LIST}}`, `{{TOLERANSI}}`, `{{CONFORMITY}}`, `{{RULE}}` | Conformity tokens show `not requested` when disabled |
+| Environment | `{{SUHU}}`, `{{RH}}`, `{{BARO}}`, `{{GRAV}}`, `{{SUHU_RAW}}`, `{{SUHU_MEAN}}`, `{{SUHU_U}}`, `{{RH_RAW}}`, `{{RH_MEAN}}`, `{{RH_U}}` | `ENV_TEMP_*` and `ENV_RH_*` are aliases |
+| Result rows | `{{R1_SP}}`, `{{R1_UUT}}`, `{{R1_STD}}`, `{{R1_CORR}}`, `{{R1_CSTD}}`, `{{R1_RES}}`, `{{R1_UNC}}`, `{{R1_TOL}}`, `{{R1_RESO}}`, `{{R1_PCTERR}}`, `{{R1_PCTRES}}` | `R1`..`R10`; use `R{n}_...` pattern |
+| Raw readings | `{{R1_UUT_RAW}}`, `{{R1_STD_RAW}}`, `{{R1_S1}}`..`{{R1_S10}}`, `{{R1_U1}}`..`{{R1_U10}}`, `{{R1_RAW1}}`..`{{R1_RAW10}}`, `{{R1_RAW_SIDE}}` | `UUT_RAW` / `STD_RAW` join all readings with commas (any count); explicit slots show per column |
+| Multi-section | `{{S1_LABEL}}`, `{{S1_UNIT}}`, `{{S1_NO}}`, `{{S1_CONFORMITY}}`, `{{S1_R1_SP}}` ... | Prefix `S<n>_`; see multi-section templates below |
+
+### Multi-section templates
+
+Wrap a block in `[[SECTION_BEGIN]]` / `[[SECTION_END]]` markers (each on its own body-level paragraph). Write the block with `S1_` tokens only; the renderer clones it once per section, rewrites the prefix to `S2_`, `S3_`, etc., removes markers, and starts clones after the first on a new page.
+
+```text
+[[SECTION_BEGIN]]
+{{S1_NO}}. {{S1_LABEL}} ({{S1_UNIT}})
+{{S1_R1_SP}}  {{S1_R1_UUT}}  {{S1_R1_STD}}  {{S1_R1_RES}}  {{S1_R1_UNC}}
+{{S1_CONFORMITY}}
+[[SECTION_END]]
+```
+
+A template can contain several marker blocks (for example one for certificate results, one for raw data); each block is repeated per section. Section-specific tables use `S1_R#` tokens and are auto-trimmed per section; section and environment/tolerance tokens use `S1_` prefix too. The base template supports one section only; multi-section requires a custom DOCX.
+
+### Profile placeholders
+
+Profiles can emit their own tokens through `result.json` → `profile_tokens`. They are merged by `render.py` with core tokens, and must be registered in the profile manifest under `tokens` (scalars and row groups) so `profile_check.py` can reject undocumented tokens.
+
+Example for the `time` profile (`profiles/time/profile.json`, tokens described in `profiles/time/notes.md`):
+
+```text
+Time | Resolution: {{RESOLUSI}} | Reference: {{REFERENSI}}
+Relative Accuracy: {{RELATIVE_ACCURACY_PCT}} %
+Absolute Accuracy: {{ABSOLUTE_ACCURACY}}     Uncertainty @95% K=2: {{UNCERTAINTY}}
+{{TOLERANSI}}
+
+In Second                    In Minute
+Set Point | Deviation        Set Point | Deviation
+{{SEC_1_SP}} | {{SEC_1_DEV}}      {{MIN_1_SP}} | {{MIN_1_DEV}}
+{{SEC_2_SP}} | {{SEC_2_DEV}}      {{MIN_2_SP}} | {{MIN_2_DEV}}
+{{SEC_3_SP}} | {{SEC_3_DEV}}      {{MIN_3_SP}} | {{MIN_3_DEV}}
+```
+
+Time profile tokens include:
+
+- Scalars: `RELATIVE_ACCURACY_PCT`, `RELATIVE_ACCURACY`, `ABSOLUTE_ACCURACY`, `ABSOLUTE_ACCURACY_S_PER_MIN`, `TIMING_ACCURACY`, `U95`, `UNCERTAINTY`, `TOLERANSI`, `TOLERANCE_VALUE`, `REFERENSI`, `RESOLUSI`, `TIME_CORRECTION` (alias `TIME_PERIOD_CORRECTION`), `TIME_FREQUENCY`, `TIME_F_EFF`, `TIME_DURATION`.
+- Row groups: `SEC_<n>_SP`, `SEC_<n>_DEV` (seconds), `MIN_<n>_SP`, `MIN_<n>_DEV` (minutes), `HOUR_<n>_SP`, `HOUR_<n>_DEV` (hours). Rows come from `display_setpoints` in the input; the result publishes `profile_row_groups`, so a template with spare rows is auto-trimmed per group.
+- `presentation: "count_up"` (default) shows the setpoint table; `presentation: "timing_accuracy"` is a compact variant using `TIMING_ACCURACY` (= absolute accuracy in s/min), `UNCERTAINTY`, `TOLERANSI`, `REFERENSI`.
+
+When adding a profile, document every token in the manifest `tokens` registry, write the template under `profiles/<name>/templates/`, and keep the profile locked (see **Profile lifecycle & ISO/IEC 17025**) before production use.
+
 ## Repository structure
 
 ```text
