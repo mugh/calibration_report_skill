@@ -4,6 +4,21 @@ Skill untuk menyusun laporan kalibrasi (sertifikat DOCX/PDF + lembar perhitungan
 
 Perhitungan tidak dibulatkan manual: semua aritmetika, interpolasi koreksi, GUM uncertainty, CMC floor, konformitas opsional, dan render dokumen dilakukan oleh script Python di repo ini.
 
+## Alur kerja
+
+![Calibration Report Skill workflow](docs/workflow.svg)
+
+Sumber editable draw.io: [`docs/workflow.drawio`](docs/workflow.drawio) — buka di [app.diagrams.net](https://app.diagrams.net/) atau draw.io desktop.
+
+Ringkasnya:
+
+1. **AI Agent** hanya memilah dan mengorganisasi data: membaca data user/database standard, memetakan unit, role standard/environment, components, sections, profile, dan template menjadi input JSON. AI tidak menghitung manual.
+2. **`compute.py`** melakukan semua perhitungan: koreksi standard (linear/nearest), konversi, deviasi/koreksi, GUM uncertainty, CMC, conformity, environment. Output: `result.json`. Jika `ok=false`, AI menampilkan `blockers` dan berhenti.
+3. **`render.py`** mengisi placeholder template, clone blok multi-section, trim baris, lalu ekspor DOCX + PDF. **`calc.py`** membuat lembar bukti perhitungan (DOCX + PDF), memakai hook `calc` profile bila ada.
+4. **AI Agent** melakukan QA: cek leftover token, jumlah halaman, tabel, dan mencocokkan beberapa baris ke `result.json` (bukan menghitung ulang manual), lalu melaporkan path file.
+
+Profile `time` juga Python: logika khususnya ada di `profiles/time/hooks.py`, dipanggil oleh `compute.py`/`calc.py`. AI boleh menulis profile baru sebagai kode, tapi perhitungannya tetap dieksekusi script.
+
 ## Fitur
 
 - **Koreksi standard**: interpolasi linear (default) atau titik terdekat (`correction_method: "nearest"`), tanpa ekstrapolasi.
@@ -128,6 +143,9 @@ Contoh implementasi: `profiles/time/`.
 ├── README.md
 ├── assets/
 │   └── base_template.docx
+├── docs/
+│   ├── workflow.drawio
+│   └── workflow.svg
 ├── examples/
 │   ├── input.example.json
 │   └── input.multisection.json

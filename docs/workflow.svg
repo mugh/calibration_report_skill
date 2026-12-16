@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="970" viewBox="0 0 1240 970" font-family="Arial, Helvetica, sans-serif">
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#333333"/></marker></defs>
+<rect x="0" y="0" width="1240" height="970" fill="#ffffff"/>
+<text x="620.0" y="35" text-anchor="middle" font-size="22" font-weight="bold" fill="#1a1a1a">Calibration Report Skill — Workflow</text>
+<text x="620.0" y="56" text-anchor="middle" font-size="12" fill="#555555">AI only organizes data and verifies output; every calculation happens in Python scripts.</text>
+<rect x="40" y="70" width="1160" height="150" rx="10" fill="#dae8fc" stroke="#6c8ebf" stroke-width="1.5"/>
+<text x="54" y="91" font-size="14" font-weight="bold" fill="#1a1a1a">AI Agent — data collection &amp; mapping (no manual calculation)</text>
+<rect x="40" y="240" width="1160" height="225" rx="10" fill="#d5e8d4" stroke="#82b366" stroke-width="1.5"/>
+<text x="54" y="261" font-size="14" font-weight="bold" fill="#1a1a1a">Python — compute.py (all arithmetic, no manual rounding)</text>
+<rect x="40" y="490" width="1160" height="230" rx="10" fill="#fff2cc" stroke="#d6b656" stroke-width="1.5"/>
+<text x="54" y="511" font-size="14" font-weight="bold" fill="#1a1a1a">Python — document builders (render.py, calc.py)</text>
+<rect x="40" y="740" width="1160" height="200" rx="10" fill="#e1d5e7" stroke="#9673a6" stroke-width="1.5"/>
+<text x="54" y="761" font-size="14" font-weight="bold" fill="#1a1a1a">AI Agent — QA &amp; delivery (still no manual calculation)</text>
+<rect x="70" y="115" width="230" height="70" rx="9" fill="#ffffff" stroke="#6c8ebf" stroke-width="1.6"/>
+<text x="185.0" y="140.0" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1a1a1a">1. Collect data</text>
+<text x="185.0" y="154.0" text-anchor="middle" font-size="10" fill="#333333">user, Supabase/Recall System,</text>
+<text x="185.0" y="168.0" text-anchor="middle" font-size="10" fill="#333333">template DOCX, report example</text>
+<rect x="350" y="115" width="270" height="70" rx="9" fill="#ffffff" stroke="#6c8ebf" stroke-width="1.6"/>
+<text x="485.0" y="140.0" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1a1a1a">2. Organize input JSON</text>
+<text x="485.0" y="154.0" text-anchor="middle" font-size="10" fill="#333333">units, roles, components, sections,</text>
+<text x="485.0" y="168.0" text-anchor="middle" font-size="10" fill="#333333">profile, template choice</text>
+<rect x="70" y="300" width="200" height="75" rx="9" fill="#ffffff" stroke="#82b366" stroke-width="1.6" stroke-dasharray="6,4"/>
+<text x="170.0" y="327.5" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1a1a1a">Profile (optional)</text>
+<text x="170.0" y="341.5" text-anchor="middle" font-size="10" fill="#333333">profile.json + hooks.py:</text>
+<text x="170.0" y="355.5" text-anchor="middle" font-size="10" fill="#333333">defaults, validate, compute</text>
+<rect x="320" y="290" width="240" height="80" rx="9" fill="#ffffff" stroke="#82b366" stroke-width="1.6"/>
+<text x="440.0" y="313.0" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1a1a1a">compute.py</text>
+<text x="440.0" y="327.0" text-anchor="middle" font-size="10" fill="#333333">corrections (linear/nearest), conversion,</text>
+<text x="440.0" y="341.0" text-anchor="middle" font-size="10" fill="#333333">deviation/correction, GUM, CMC,</text>
+<text x="440.0" y="355.0" text-anchor="middle" font-size="10" fill="#333333">conformity, environment</text>
+<rect x="620" y="290" width="220" height="80" rx="9" fill="#ffffff" stroke="#82b366" stroke-width="1.6"/>
+<text x="730.0" y="313.0" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1a1a1a">result.json</text>
+<text x="730.0" y="327.0" text-anchor="middle" font-size="10" fill="#333333">ok, blockers, warnings,</text>
+<text x="730.0" y="341.0" text-anchor="middle" font-size="10" fill="#333333">points, components, U,</text>
+<text x="730.0" y="355.0" text-anchor="middle" font-size="10" fill="#333333">profile_tokens</text>
+<rect x="640" y="395" width="240" height="55" rx="9" fill="#ffffff" stroke="#b85450" stroke-width="1.6"/>
+<text x="760.0" y="419.5" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1a1a1a">If result.ok = false</text>
+<text x="760.0" y="433.5" text-anchor="middle" font-size="10" fill="#333333">show blockers to user, stop</text>
+<rect x="160" y="535" width="300" height="75" rx="9" fill="#ffffff" stroke="#d6b656" stroke-width="1.6"/>
+<text x="310.0" y="562.5" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1a1a1a">render.py</text>
+<text x="310.0" y="576.5" text-anchor="middle" font-size="10" fill="#333333">fill placeholders, clone section blocks,</text>
+<text x="310.0" y="590.5" text-anchor="middle" font-size="10" fill="#333333">trim rows, DOCX + PDF</text>
+<rect x="540" y="535" width="300" height="75" rx="9" fill="#ffffff" stroke="#d6b656" stroke-width="1.6"/>
+<text x="690.0" y="562.5" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1a1a1a">calc.py</text>
+<text x="690.0" y="576.5" text-anchor="middle" font-size="10" fill="#333333">calculation evidence sheet;</text>
+<text x="690.0" y="590.5" text-anchor="middle" font-size="10" fill="#333333">profile calc hook (narrative/blocks)</text>
+<rect x="500" y="640" width="340" height="55" rx="9" fill="#ffffff" stroke="#d6b656" stroke-width="1.6"/>
+<text x="670.0" y="664.5" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1a1a1a">Certificate DOCX/PDF + calculation DOCX/PDF</text>
+<text x="670.0" y="678.5" text-anchor="middle" font-size="10" fill="#333333">files written next to output paths</text>
+<rect x="250" y="795" width="330" height="80" rx="9" fill="#ffffff" stroke="#9673a6" stroke-width="1.6"/>
+<text x="415.0" y="825.0" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1a1a1a">QA &amp; compare</text>
+<text x="415.0" y="839.0" text-anchor="middle" font-size="10" fill="#333333">check leftover tokens, pages, tables;</text>
+<text x="415.0" y="853.0" text-anchor="middle" font-size="10" fill="#333333">compare sample rows to result.json</text>
+<rect x="700" y="795" width="300" height="80" rx="9" fill="#ffffff" stroke="#9673a6" stroke-width="1.6"/>
+<text x="850.0" y="825.0" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#1a1a1a">Deliver files</text>
+<text x="850.0" y="839.0" text-anchor="middle" font-size="10" fill="#333333">certificate DOCX/PDF and</text>
+<text x="850.0" y="853.0" text-anchor="middle" font-size="10" fill="#333333">calculation evidence PDF paths</text>
+<path d="M 300,150 L 350,150" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 485,185 L 485,225 L 440,225 L 440,290" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="491.0" y="199.0" font-size="10" fill="#333333">input.json</text>
+<path d="M 270,337 L 295,337 L 295,330 L 320,330" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 560,330 L 620,330" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 730,370 L 730,385 L 760,385 L 760,395" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)" stroke-dasharray="6,4"/>
+<text x="736.0" y="371.5" font-size="10" fill="#333333">blocked</text>
+<path d="M 680,370 L 680,475 L 310,475 L 310,535" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="686.0" y="416.5" font-size="10" fill="#333333">result.json</text>
+<path d="M 780,370 L 780,475 L 690,475 L 690,535" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 310,610 L 310,622 L 580,622 L 580,640" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 690,610 L 690,622 L 760,622 L 760,640" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 620,695 L 620,720 L 415,720 L 415,795" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="626.0" y="701.5" font-size="10" fill="#333333">files</text>
+<path d="M 580,835 L 700,835" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+</svg>
