@@ -1,0 +1,514 @@
+---
+name: laporan-kalibrasi
+description: Build an Indonesian calibration report (laporan/sertifikat kalibrasi) as DOCX + PDF, plus a calculation/traceability PDF, from instrument data, standard certificate data in the supabase-lab database, calibration readings, user-supplied uncertainty components, environment readings, and a report example. Computes correction by linear interpolation, deviation/correction, GUM uncertainty, CMC floor, environment uncertainty, and optional conformity. Use when the user says "buat laporan kalibrasi", "bikin sertifikat kalibrasi", "hitung ketidakpastian kalibrasi", "deviasi/koreksi", "report kalibrasi", or supplies calibration readings plus a report template.
+---
+
+# Laporan Kalibrasi
+
+Build a calibration report. The user supplies the instrument, readings,
+uncertainty components, environment data, and a report example. The database
+supplies standard-certificate corrections and CMC. The scripts in this skill
+do the arithmetic, render the certificate DOCX/PDF, and build the calculation
+sheet. Never compute or round by hand.
+
+## Requirements
+
+Check these before running any script. Do not assume this machine's paths.
+
+1. **Python 3.8+** with standard library only. No pip packages are needed.
+   Run scripts from this skill's folder (the one containing this `SKILL.md`):
+   `python scripts/compute.py ...`.
+2. **officecli CLI** is required for `render.py`, `calc.py`, and QA screenshots.
+   All DOCX edits go through it. Install officecli so `officecli --version`
+   works, then either add it to `PATH` or set `OFFICECLI` to its executable:
+   - PowerShell: `$env:OFFICECLI = "C:\path\to\officecli.exe"`
+   - bash: `export OFFICECLI=/path/to/officecli`
+   The scripts resolve `OFFICECLI` first, then `officecli` on `PATH`, then the
+   legacy path `C:\Users\MUGHN\.config\opencode\bin\officecli.exe`. If none is
+   found, `render.py` exits with an explicit message; stop and ask the user to
+   install officecli or set `OFFICECLI`.
+3. **PDF export** uses the first available engine:
+   - Windows: Microsoft Word COM (`Word.Application`) via PowerShell.
+   - Fallback on any OS (or when Word fails): LibreOffice headless, binary
+     `soffice` or `libreoffice` on `PATH`. Layout/fonts may differ slightly
+     from Word.
+   If neither is available, `render.py --pdf` and `calc.py` exit with a clear
+   message after writing the DOCX. Without Word/LibreOffice, deliver the DOCX
+   only and tell the user PDF could not be exported.
+   On Linux install LibreOffice (for example `sudo apt install libreoffice`)
+   and make sure `soffice --version` works.
+4. **Standards database (optional)**: step 2 uses the `supabase-lab` MCP server,
+   project `data_standar_lab` (or the lab's Recall System). The Python scripts
+   do not query it directly; the agent reads it during input collection. If the
+   MCP server or database is unavailable, ask the user to paste the standard
+   data and correction table; never invent corrections or CMC.
+5. **Templates**: `assets/base_template.docx` is bundled. A custom DOCX from
+   the user is optional; multi-section templates use the marker blocks in
+   `references/placeholders.md`.
+
+## Hard rules
+
+1. Never extrapolate a correction. A reading outside the certificate range is
+   a blocked point. Ask the user: continue without that point, or stop.
+2. An expired standard certificate stops the whole report. "Expired" means
+   `data_standard.due` is earlier than the calibration date. Also enforce
+   `list_standard.allowed = 'Y'`.
+3. Uncertainty components come from the user. Do not add a component the user
+   did not list. Ask when a value, distribution, or sensitivity coefficient is
+   unclear.
+4. Report `U` with 2 significant figures. Instrument and standard readings use
+   their own resolution. Deviation/correction uses the finer of the two.
+5. If the computed `U` is smaller than the CMC for that IK and setpoint, report
+   the CMC. If no CMC exists, report the computed `U` and write no CMC note.
+   When unit conversion is active, CMC does not apply: the CMC scope is defined
+   for the original unit and does not cover the converted quantity. Report the
+   computed `U` and add a warning; never apply the CMC floor.
+6. Environment temperature and humidity are separate budgets: repeatability,
+   certificate, resolution. They are reported as mean ± U and never added to
+   the calibration `u_c`.
+7. Conformity is optional. Ask first. Without it, the report must not contain
+   PASS/FAIL. With simple acceptance, PASS if `|result| <= tolerance`. With a
+   guard band, PASS if `|result| <= tolerance - w`, FAIL if
+   `|result| > tolerance + w`, otherwise INDETERMINATE. `w` must be a numeric
+   guard the user supplies; a free-text rule is printed, never executed. All
+   points must PASS for an overall PASS.
+8. Follow the user's template. Fill only the placeholders that exist in it.
+   No field is mandatory. A custom template must be DOCX; PDF, LaTeX, or an
+   image cannot be rendered, so ask for a DOCX. Do not claim pixel-perfect
+   layout from a PDF.
+9. Never deliver a report when `result.ok` is false.
+10. The certificate report shows the final `U` only, never the component
+    budget. The component budget belongs to the separate calculation sheet
+    generated in step 7.
+11. Unit conversion is explicit, never silent. `conversion` in the input is
+    `{"from": "mA", "to": "V", "factor": 500}` for `1 mA = 500 V`, meaning
+    `uut_value = std_value * factor`. Standard reading + standard correction
+    stay in the standard unit and the corrected total is converted to the UUT
+    unit. Standard-domain uncertainty `ui` values stay in the standard unit;
+    their effective sensitivity coefficient becomes
+    `c = c_template * factor` (for example `1 * 500 = 500 V/mA`). Never scale
+    both `ui` and `c` by the factor. A template's `c = 1` is valid only when
+    standard and UUT units are the same; with conversion, recompute `c`.
+    The report displays every value in the UUT unit. No `conversion` block
+    means both sides use the same unit. With conversion, the CMC floor is
+    disabled (rule 5).
+12. Drift formulas may be evaluated only with these symbols: `RDG` = mean
+    standard reading at that setpoint, `Range` = maximum standard setpoint
+    used for the calibration (or `standard.range` when supplied), numbers,
+    `+ - * / ^`, parentheses, and postfix `%` where `N% = N/100` (so `0.007%`
+    is `0.00007`, not `0.07`). Evaluate in the standard unit before conversion.
+    Any other symbol or an invalid formula is a blocker; ask the user.
+13. Ask the user when an input is anomalous instead of guessing. Examples:
+    resolution written as a percentage such as `2%` (not a numeric resolution
+    in the UUT unit), unit mismatch without conversion, or missing numeric
+    data needed by a listed component. `compute.py` reports these as blockers.
+    Ask only for the missing value, not for the component list the user
+    already attached. Do not re-ask anything present in the template or the
+    database.
+14. Result mode defaults to `deviation` when no report example is supplied.
+    Follow the example only when one is given. An uncertainty model (for
+    example `CIUUT = (Ical + Ccal) - Iuut`) defines the uncertainty budget; it
+    does not change the report result column or set `result_mode`.
+15. Tolerance can be fixed (`conformity.tolerance`) or per setpoint
+    (`conformity.tolerance_percent`, with `tolerance_basis: "setpoint"`).
+    Example: `5% of setpoint` gives 0 at 0, ±12.5 at 250, ±25 at 500.
+16. Reading counts are independent per side. Either the standard or the UUT
+    may have 1, 2, 3, or more readings at a setpoint; neither side is assumed
+    to be the repeated one. Average the readings on each side separately.
+    The standard mean is corrected in the standard unit and converted to the
+    UUT unit; the UUT mean is never corrected. Result = UUT mean - corrected
+    standard mean. For a "Pengulangan pembacaan" component, use
+    `std_repeatability` when the standard has repeats and the UUT has one
+    reading; use `uut_repeatability` when the UUT has repeats and the standard
+    has one reading; if both sides have repeats and the template does not say
+    which, ask. A source that needs repeatability from a side with only one
+    reading is a blocker.
+17. A multi-section report is all-or-nothing. If any section is blocked, the
+    certificate is blocked. Do not issue a partial certificate with one
+    function missing.
+
+## Workflow
+
+### 1. Collect the input
+
+Ask for, or extract from the user's message:
+
+- Instrument: nomet, nama, merek, range, setpoint, S/N, tipe, resolusi,
+  referensi, alamat, pelanggan, tanggal terima, tanggal kalibrasi, teknisi,
+  approver, instrument's own certificate number (`no_cer`, optional).
+- Report certificate number (`cert_no`, optional): the number printed on the
+  certificate being created. The user supplies it; never derive it from the
+  instrument or a standard. Leave it empty until the user gives one.
+- Standard(s): nomet and role (`standard` or `environment`), standard unit
+  (for example `mA`), and optional `range` when a drift formula needs it. A
+  thermohygro used only to record room conditions is `environment`, not a
+  correction standard.
+- Calibration readings per setpoint: UUT readings (UUT unit) and standard
+  readings (standard unit). Counts do not need to match: standard 3 + UUT 1
+  and standard 1 + UUT 3 are both valid; mean each side separately.
+- Sections: ask whether one certificate covers one function or several. A
+  multimeter, calibrator, or multi-channel logger needs one section per
+  function. Each section has its own label, quantity, unit, resolution,
+  points, components, CMC, conformity, and result mode. Common instrument
+  metadata and environment stay shared.
+- Conversion: when standard and UUT use different units, get the explicit
+  mapping (`from`, `to`, `factor`). Example: `1 mA = 500 V` means
+  `{"from": "mA", "to": "V", "factor": 500}`. If absent, units must match.
+- Uncertainty components: name, type A/B, distribution, value, divisor or
+  sensitivity coefficient, degrees of freedom. Do not invent them.
+  If the user attaches an uncertainty template (for example `UNCER
+  IK-E006.docx`), read its component table and use those rows as the
+  component list: name, type, distribution, `c`, and dof are already given.
+  Do not ask the user to repeat the component list. Convert each row into a
+  component source using the attached data: repeatability from the readings
+  that have repeats (standard or UUT), resolution from UUT resolution,
+  calibrator from the standard certificate (`cert_U`, `cert_k`), drift from
+  the standard `drift` formula. The numeric `ui` column in the template is
+  blank because the skill computes it. Treat the template `c` as the
+  original-domain coefficient: if conversion is active, a standard-domain
+  component gets `c_effective = c_template * factor`; do not change a
+  UUT-domain `c`. Ask only for a value that is truly
+  absent or ambiguous (for example the UUT resolution when the written value
+  is a typo like `2%`, or repeatability when both UUT and standard have
+  multiple readings and the template does not say which one).
+- Environment readings: temperature and humidity, with the thermohygro
+  resolution and certificate U/k. Skip when not measured.
+- Conformity: enabled? simple or guard band? fixed tolerance or
+  `tolerance_percent` of setpoint? numeric guard? rule text?
+- Result mode: `deviation` or `correction`, taken from the report example.
+  No example: use the base template and `deviation`.
+- Template: base, or a DOCX path. No example: base.
+- Anomalies: if a value looks wrong (for example resolution `2%`), ask the
+  user and wait. Do not guess or silently drop it.
+
+Ask only about what is missing or ambiguous. Do not re-ask answered items.
+
+### 2. Query the standards database
+
+Use the `supabase-lab` MCP server, project `data_standar_lab`
+(`qgswtzqylsgomjjlwoci`).
+
+```sql
+select nomet, nama, no_cer, due, traceable
+from data_standard
+where nomet in ('71355', '919892');
+
+select nomet, nama, no_cer, due, traceable, allowed
+from list_standard
+where nomet in ('71355', '919892');
+
+select besaran, urut, setpoin, koreksi, unce, resolusi, drift
+from koreksi
+where nomet = 71355
+order by besaran, setpoin;
+
+select besaran, koreksi
+from koreksi
+where nomet = 71355
+  and (besaran ilike '%Uniformity%' or besaran ilike '%Stability%');
+
+select no_ik, judul, revisi
+from list_ik
+order by no_ik;
+
+select ik, setpoin, uncer, base
+from cakupan
+where ik like 'IK-T006%'
+order by ik, setpoin;
+```
+
+Notes:
+
+- `koreksi.besaran` includes the nomet and the measured quantity, e.g.
+  `71355. Chill Oil Bath Thamson TV12LT-Deg C`. Pick the row group that matches
+  the calibration quantity, not humidity or stability.
+- `koreksi.drift` is sometimes a text formula such as
+  `(0.015%*RDG+(0.005%*Range))` or `(0.004+(0.007%*RDG))`. Use rule 12:
+  `RDG` is the standard mean reading at that setpoint and `Range` is the
+  maximum standard setpoint used for the calibration. `0.007%` = `0.00007`.
+  Put the formula in `standard.drift`; add `standard.range` if the lab uses a
+  specific standard range instead of the maximum calibration setpoint. Any
+  other symbol or ambiguous unit is a blocker; ask the user.
+- Keep all standard-domain input values in one unit: `points[].std`,
+  `corrections[].setpoint`, `corrections[].koreksi`, `cert_U`, `drift`, and
+  `resolusi`. For example, if the standard readings are in mA, convert
+  `koreksi` rows from the database A values to mA before writing the input.
+- `cakupan.base` may differ from the UUT unit. When `conversion` is active,
+  do not use `cakupan` CMC at all: the converted calibration is outside the
+  CMC scope. Leave `cmc` empty and let `compute.py` warn. When there is no
+  conversion, CMC and setpoints must use the same UUT unit.
+- `koreksi_field` holds per-channel field data (`channel`, `index`, `setpoin`,
+  `koreksi`, `unce`, `resolusi`). If it has rows for the standard and the
+  calibration is on site, ask which channel/index applies.
+- `cakupan` stores CMC as boundary pairs. Pair rows in order: row 1 = lower
+  bound, row 2 = upper bound, same `uncer`. `base` is the unit. Match the exact
+  IK label to the instrument's input type (for example
+  `IK-T006 (TC Type J)`), not every row returned by `like 'IK-T006%'`. Ignore
+  `IK-T006 (Other)` with `uncer = 0` unless the lab confirms it applies. On an
+  overlapping boundary, use the higher CMC.
+
+### 3. Gate the standards
+
+Before computing:
+
+- `due >= tanggal_kalibrasi`, otherwise stop and tell the user which standard
+  expired and when.
+- `allowed = 'Y'`, otherwise stop.
+- For every setpoint, the standard reading must fall inside the certificate
+  points of every `standard` role. If a point is outside, stop that point and
+  ask: continue without it or stop the report. Do not clamp, do not
+  extrapolate.
+
+### 4. Write the input JSON
+
+Use the schema in `references/input-schema.md`. Keep user values verbatim.
+Set `options.skip_blocked_points` only after the user agrees to continue
+without a blocked point.
+
+### 5. Compute
+
+Run commands from this skill's folder (the folder containing this `SKILL.md`).
+Use absolute paths for input, result, and output files.
+
+```bash
+python scripts/compute.py input.json -o result.json
+```
+
+If `ok` is false, show `blockers` to the user and stop. If `true`, continue.
+The script applies linear interpolation (or nearest-point lookup when
+`correction_method` is `nearest`) in the standard unit, explicit unit
+conversion to the UUT unit, drift formulas, deviation/correction, GUM
+combination, Welch–Satterthwaite, CMC floor, environment budgets, per-point
+tolerance, and conformity.
+
+### 6. Render DOCX and PDF
+
+Base template (neutral, follows the common two-page layout):
+
+```bash
+python scripts/render.py --input input.json --result result.json \
+  --out "Laporan_<nomet>_<YYYYMMDD>.docx" --pdf
+```
+
+Custom template:
+
+```bash
+python scripts/render.py --input input.json --result result.json \
+  --template "path\\template.docx" --out "Laporan_<nomet>_<YYYYMMDD>.docx" --pdf
+```
+
+Multi-section report: use a custom DOCX with each repeated block wrapped in
+`[[SECTION_BEGIN]]` / `[[SECTION_END]]` (one block for certificate rows, one
+for raw-data rows if needed). The renderer copies every block once per section,
+fills `S1_`, `S2_`, ... tokens, trims unused rows, and starts section clones on
+a new page. The base template holds one section and is rejected for
+multi-section input.
+
+```bash
+python scripts/render.py --input input.json --result result.json \
+  --template "template-multifungsi.docx" --out "Laporan_<nomet>_<YYYYMMDD>.docx" --pdf
+```
+
+Render one section with the normal template tokens:
+
+```bash
+python scripts/render.py --input input.json --result result.json \
+  --section dcv --out "Laporan_<nomet>_<YYYYMMDD>_dcv.docx" --pdf
+```
+
+PDF export uses Microsoft Word COM. If Word is unavailable, deliver the DOCX
+and say the PDF could not be rendered.
+
+### 7. Build the calculation sheet
+
+Three user-facing deliverables:
+
+1. `Laporan_<nomet>_<YYYYMMDD>.docx` - certificate report.
+2. `Laporan_<nomet>_<YYYYMMDD>.pdf` - certificate PDF.
+3. `Laporan_<nomet>_<YYYYMMDD>_perhitungan.pdf` - internal calculation and
+   traceability sheet, not a certificate.
+
+```bash
+python scripts/calc.py --input input.json --result result.json \
+  --out "Laporan_<nomet>_<YYYYMMDD>_perhitungan.pdf"
+```
+
+The calculation sheet contains four sections: instrument information, raw
+readings, result calculation (correction/deviation), and uncertainty
+calculation. It shows the component budget, the effective sensitivity
+coefficient, `u_c`, `nu_eff`, `k`, `U` computed, CMC, and `U` report. It is a
+calculation evidence sheet only: no tolerance, no PASS/FAIL, no conformity
+status. The summary table's Faktor Konversi column shows the conversion factor
+when `conversion` is active, else `-`. With a multi-section input it writes one
+block per section in the same document. It also writes a DOCX next to the PDF.
+
+Use Indonesian labels in the calculation sheet; it is an internal document for
+review. Never deliver it when `result.ok` is false.
+
+### 8. QA before delivery
+
+- `officecli view "<out>.docx" text` and check: correct names, dates,
+  standard list, result mode label, and PASS/FAIL only when requested. For a
+  custom template, compare against the user's layout; leftover `{{...}}` tokens
+  are reported by the renderer and must be resolved with the user.
+- `officecli view "<out>.docx" screenshot --page 1 -o page1.png` and page 2.
+  Read the images. Check table overflow, clipped text, blank rows, and that
+  the document is exactly two pages unless the user's template says otherwise.
+- For a multi-section report, check every section block: label, unit, rows,
+  result, and PASS/FAIL. A missing block leaves `S#_` tokens behind; resolve
+  with the user or render that section with `--section`.
+- Compare three random rows against `result.json` (STD, corrected STD, result,
+  U). Do not trust the template to round.
+- `officecli view "<out>_perhitungan.docx" text` and screenshot every page.
+  Check: raw readings match the input, correction arithmetic, `c_template` vs
+  effective `c`, `U`, and CMC note. The four sections must be present.
+- Report the DOCX path, the certificate PDF path, and the calculation PDF path.
+
+## Input schema
+
+Full example: `references/input-schema.md`. Minimum shape:
+
+```json
+{
+  "uut": {"nomet": "919974", "nama": "THERMOMETER", "merek": "WIKA",
+          "range": "0 - 160 deg C", "sn": "1915301952", "tipe": "EN13190",
+          "resolusi": 0.1, "pelanggan": "PT ...", "alamat": "DM-ST",
+          "tanggal_terima": "2026-11-20", "tanggal_kalibrasi": "2026-11-20",
+          "teknisi": "...", "approver": "..."},
+  "standards": [
+    {"nomet": "71355", "nama": "Chill Oil Bath", "role": "standard",
+     "due": "2027-05-07", "allowed": "Y", "resolusi": 0.01,
+     "cert_U": 2.7, "cert_k": 2, "drift": 0.01,
+     "uniformity": 0.74, "stability": 0.09,
+     "corrections": [{"setpoint": -20, "koreksi": -0.22},
+                     {"setpoint": 30, "koreksi": 1.0},
+                     {"setpoint": 80, "koreksi": 1.27}]}
+  ],
+  "points": [
+    {"setpoint": 10, "uut": [10], "std": [6.59, 6.6, 6.8]}
+  ],
+  "components": [
+    {"name": "Resolution UUT", "type": "B", "distribution": "rectangular",
+     "source": "uut_resolution", "c": 1}
+  ],
+  "cmc": [{"lo": 0, "hi": 600, "u": 0.37}],
+  "environment": {
+    "temperature": {"readings": [23.1, 23.2, 23.1], "resolusi": 0.01,
+                    "cert_U": 1.234, "cert_k": 2, "unit": "deg C"},
+    "humidity": {"readings": [55, 56, 55], "resolusi": 0.1,
+                 "cert_U": 3.8, "cert_k": 2, "unit": "%RH"}
+  },
+  "conformity": {"enabled": true, "mode": "simple", "tolerance": 1.0},
+  "result_mode": "deviation"
+}
+```
+
+Add `"conversion": {"from": "mA", "to": "V", "factor": 500}` when the
+standard unit differs from the UUT unit. For per-point tolerance, replace
+`tolerance` with `"tolerance_percent": 5, "tolerance_basis": "setpoint"`.
+Readings, corrected standard, deviation/correction, uncertainty, and tolerance
+use the UUT unit in the report; result JSON keeps raw standard-unit values
+under `*_raw`. With conversion, omit `cmc`: CMC does not apply.
+
+Component sources: `uut_repeatability`, `std_repeatability`,
+`uut_resolution`, `std_cert`, `std_resolution`, `std_drift`,
+`std_uniformity`, `std_stability`, `fixed`. `std_*` sources stay in the
+standard unit; their `c` is multiplied by `conversion.factor`, so `c * ui`
+is in the UUT unit. `uut_*` sources stay in the UUT unit with `c` unchanged.
+For `fixed`, `domain: "std"` also gets `c * factor`; `domain: "uut"` does not.
+Use `nomet` inside a component to point at a specific standard when more than
+one is present. If the user gives a numeric value, pass `value`; if they give
+a half-width and distribution, pass `divisor` or let the distribution map to
+`sqrt(3)`, `sqrt(6)`, or `k`.
+
+For a multi-function certificate, replace the top-level `points`, `components`,
+`cmc`, `conformity`, `result_mode`, `unit`, and `resolusi` with `sections`:
+
+```json
+{
+  "uut": {"nomet": "MM-1", "nama": "Digital Multimeter"},
+  "standards": [],
+  "cert_no": "KAL-2026-001",
+  "sections": [
+    {"id": "dcv", "label": "DC Voltage", "quantity": "Voltage", "unit": "V",
+     "resolusi": 0.01, "points": [], "components": [], "cmc": []},
+    {"id": "dca", "label": "DC Current", "quantity": "Current", "unit": "A",
+     "resolusi": 0.0001, "points": [], "components": []}
+  ]
+}
+```
+
+Top-level values become defaults; a section overrides them. An explicit
+`null` or `[]` in a section also overrides, so a section can drop a shared
+conversion or component list. A flat input without `sections` still works and
+is treated as one section. Example: `examples/input.multisection.json`.
+
+## Base template contract
+
+`assets/base_template.docx` is neutral: no letterhead, no logo, two pages.
+Page 1 = certificate-style results. Page 2 = raw data record.
+
+Placeholders:
+
+- Scalars: `{{NOMET}}`, `{{NAMA}}`, `{{MEREK}}`, `{{RANGE}}`, `{{SETPOINT}}`,
+  `{{SN}}`, `{{TIPE}}`, `{{RESOLUSI}}`, `{{REFERENSI}}`, `{{ALAMAT}}`,
+  `{{PELANGGAN}}`, `{{TGL_TERIMA}}`, `{{TGL_KAL}}`, `{{TEKNISI}}`,
+  `{{APPROVER}}`, `{{LOKASI}}`, `{{SUHU}}`, `{{RH}}`, `{{BARO}}`, `{{GRAV}}`,
+  `{{SUHU_RAW}}`, `{{SUHU_MEAN}}`, `{{SUHU_U}}`, `{{RH_RAW}}`, `{{RH_MEAN}}`,
+  `{{RH_U}}`, `{{BESARAN}}`, `{{INPUT_TYPE}}`, `{{UNIT}}`, `{{RESULT_LABEL}}`,
+  `{{INSTRUMEN}}` (all standards), `{{INSTRUMEN_KOREKSI}}`,
+  `{{INSTRUMEN_ENV}}`, `{{ADDITIONAL_REFERENCE}}`, `{{PROSEDUR}}`,
+  `{{TOLERANSI}}`, `{{CONFORMITY}}`,
+  `{{RULE}}`, `{{FOOTNOTE}}`, `{{DOC_NO}}`, `{{STD_LIST}}`,
+  `{{CERT_NO}}`, `{{NO_CERT}}`, `{{UUT_NO_CERT}}`, `{{STD_NO_CERT}}`.
+  `{{CERT_NO}}` (alias `{{NO_CERT}}`) is the report certificate number from
+  top-level `cert_no`, supplied by the user and never derived.
+  `{{UUT_NO_CERT}}` is the instrument's own certificate, and
+  `{{STD_NO_CERT}}` the comma-joined standard certificate numbers. The base
+  info table shows `Certificate No.`; `Std. Certificate` stays available for
+  custom templates.
+- Rows 1..10: `{{R1_NO}}`, `{{R1_SP}}`, `{{R1_STD}}`, `{{R1_UUT}}`,
+  `{{R1_CORR}}`, `{{R1_CSTD}}`, `{{R1_RES}}`, `{{R1_UNC}}`,
+  `{{R1_RESO}}`, then R2..R10.
+  Optional per-row tolerance token: `{{R1_TOL}}` .. `{{R10_TOL}}`.
+- Raw readings, rows 1..10, slots 1..10: `{{R1_S1}}`..`{{R1_S10}}` are
+  standard readings (displayed in the UUT unit); `{{R1_U1}}`..`{{R1_U10}}`
+  are UUT readings. `{{R1_STD_RAW}}` and `{{R1_UUT_RAW}}` are comma-joined
+  lists for a single cell. Slots beyond the number of readings render `-`.
+  The base raw-data table uses `{{R1_UUT_RAW}}` for the `Alat` column and
+  `{{R1_S1}}`..`{{R1_S3}}` for the standard columns. More than 3 standard
+  readings are truncated in the base layout; the renderer warns and points to
+  `{{R1_STD_RAW}}` or extra `S` slots.
+- Flexible raw tokens, rows 1..10: `{{R1_RAW1}}`..`{{R1_RAW10}}`,
+  `{{R1_RAW_SIDE}}`, `{{R1_RAW_COUNT}}`, `{{R1_RAW_MEAN}}`, `{{R1_RAW_UNIT}}`.
+  They follow the side that repeats that job: UUT when the UUT has repeats,
+  standard when the standard has repeats, UUT when both repeat (with a
+  warning). Values are displayed in the UUT unit. Use these when a template has
+  one "Readings" column and the repeated side changes between jobs.
+  If a template has raw tokens but no UUT raw token for a row with multiple
+  UUT readings (or no standard raw token for multiple standard readings), the
+  renderer reports a warning that those repeat readings are only shown as a
+  mean; ask the user to add the missing token/column or accept the mean.
+  When the slot count is smaller than the reading count, the extra readings
+  are not shown and the renderer warns.
+- Full token reference with examples: `references/placeholders.md`.
+
+No placeholder is mandatory. The renderer fills whatever tokens the user's
+DOCX contains and leaves the rest of the layout untouched. Fields absent from
+the template stay absent; do not add rows, columns, or sections the user did
+not design. A token the skill cannot fill is left as-is and reported as a
+warning; ask the user for the value or tell them to remove the token. Unused
+data rows are removed automatically: a table row whose `R#` tokens all point
+past the section's point count is deleted, so a 10-row table works for fewer
+points. If the template has fewer row placeholders than points, the renderer
+warns instead of adding rows. A DOCX with no placeholders is copied unchanged;
+say so instead of inventing fields.
+
+## Reference
+
+`references/input-schema.md` has every field, the component sources, the
+arithmetic, and the error messages. `references/placeholders.md` lists every
+template token with examples. `references/profile-contract.md` defines how to
+build or extend a profile (`profiles/<name>/profile.json` + optional
+`hooks.py`), with `profiles/time` as the worked example. Validate a profile
+with `python scripts/profile_check.py <name>`.
