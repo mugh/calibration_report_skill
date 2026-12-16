@@ -1269,6 +1269,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROFILES_DIR = os.path.join(ROOT, "profiles")
 SUPPORTED_PROFILE_SCHEMA = 1
 PROFILE_LOCK_FILE = "profile.lock.json"
+RELEASE_LOCK_FILE = "release.lock.json"
+CORE_RUNTIME_FILES = (
+    "VERSION",
+    "scripts/compute.py",
+    "scripts/render.py",
+    "scripts/calc.py",
+    "assets/base_template.docx",
+)
 
 
 def software_version():
@@ -1354,6 +1362,59 @@ def verify_profile_lock(folder, manifest):
         "approved_at": lock.get("approved_at"),
         "version": lock.get("version"),
     }
+
+
+def verify_release_lock():
+    """Verify release.lock.json for the core software (general engine)."""
+    lock_path = os.path.join(ROOT, RELEASE_LOCK_FILE)
+    if os.environ.get("KALIBRASI_DEV") == "1":
+        return True, {"dev": True, "locked": False}
+    if not os.path.isfile(lock_path):
+        return False, (
+            "core software is not locked (missing release.lock.json). "
+            "After tests and human review run "
+            "`python scripts/release_lock.py --approver \"<name>\"`. "
+            "For development only, set KALIBRASI_DEV=1."
+        )
+    with open(lock_path, encoding="utf-8-sig") as handle:
+        lock = json.load(handle)
+    version = "unknown"
+    version_path = os.path.join(ROOT, "VERSION")
+    if os.path.isfile(version_path):
+        with open(version_path, encoding="utf-8") as handle:
+            version = handle.read().strip() or "unknown"
+    if lock.get("version") != version:
+        return False, (
+            f"release.lock.json version {lock.get('version')!r} does not match "
+            f"VERSION {version!r}; re-run release_lock.py after review"
+        )
+    files = lock.get("files") or {}
+    if set(files) != set(CORE_RUNTIME_FILES):
+        return False, (
+            "release.lock.json file list does not match core runtime files; "
+            "re-run release_lock.py after review"
+        )
+    for rel, digest in files.items():
+        full = os.path.join(ROOT, rel)
+        if not os.path.isfile(full) or sha256_file(full) != digest:
+            return False, f"core runtime file changed: {rel}"
+    return True, {
+        "locked": True,
+        "version": lock.get("version"),
+        "sha256": sha256_file(lock_path),
+        "approved_by": lock.get("approved_by"),
+        "approved_at": lock.get("approved_at"),
+        "note": lock.get("note", ""),
+    }
+
+
+def require_release_lock():
+    ok, info = verify_release_lock()
+    if not ok:
+        raise SystemExit(
+            "Software release is not approved for production: " + str(info)
+        )
+    return info
 
 
 def _merge_defaults(target, defaults):
@@ -1468,12 +1529,14 @@ def compute(data):
     """
     profile_name = data.get("profile") or "general"
     software = software_version()
+    release_info = require_release_lock()
     profile_version = "built-in"
     profile_locked = True
     profile_lock_info = None
 
     def finalize(top):
         top["software"] = software
+        top["release_lock"] = release_info
         top["profile"] = profile_name
         top["profile_version"] = profile_version
         top["profile_locked"] = profile_locked

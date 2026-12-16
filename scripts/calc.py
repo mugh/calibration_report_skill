@@ -27,7 +27,7 @@ from render import (
     unit_text,
 )
 
-from compute import load_profile, normalize_sections, section_view, software_version
+from compute import load_profile, normalize_sections, require_release_lock, section_view, software_version
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -46,6 +46,18 @@ def version_line(result):
     ]
     if sw.get("commit"):
         parts.append(f"commit {sw['commit']}")
+    release = result.get("release_lock")
+    if release:
+        if release.get("locked"):
+            rel_text = f"release sha256 {(release.get('sha256') or '')[:12]}"
+            if release.get("approved_by"):
+                rel_text += (
+                    f", approved by {release['approved_by']} "
+                    f"{release.get('approved_at', '')}"
+                ).rstrip()
+            parts.append(rel_text)
+        elif release.get("dev"):
+            parts.append("release UNLOCKED (development only)")
     profile = result.get("profile") or "general"
     if profile == "general":
         parts.append("Profile: general (built-in)")
@@ -1112,6 +1124,7 @@ def main():
     parser.add_argument("--result", required=True)
     parser.add_argument("--out", required=True, help="Output PDF path")
     args = parser.parse_args()
+    require_release_lock()
 
     with open(args.input, encoding="utf-8-sig") as handle:
         data = json.load(handle)

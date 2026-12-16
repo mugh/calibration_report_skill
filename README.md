@@ -19,7 +19,7 @@ In short:
 
 Profiles such as `time` are also Python code (`profiles/time/hooks.py`), called by `compute.py` / `calc.py`. An AI agent may draft a new profile **during development only**; before it is used to issue reports, the profile must pass `profile_check.py`, be reviewed and locked by a human, and carry a lock file (see **Profile lifecycle & ISO/IEC 17025**). All calculations are still executed by the scripts.
 
-The calculation sheet footer carries a version stamp: skill version (`VERSION`), git commit when the skill folder has `.git`, profile version, and the profile lock hash/approver when locked. This gives assessors a traceable record of the validated software/profile version used for a report.
+The calculation sheet footer carries a version stamp: skill version (`VERSION`), git commit when the skill folder has `.git`, core release lock hash/approver, profile version, and profile lock hash/approver when locked. This gives assessors a traceable record of the validated software/profile version used for a report.
 
 ## Features
 
@@ -75,6 +75,16 @@ python scripts/profile_check.py <name>
 ```
 
 The checker verifies the manifest, `result_schema_version`, hook functions, token registry (`tokens.scalars` / `tokens.row_groups`), and runs all test inputs in the profile folder.
+
+## Core release lock (general)
+
+`general` is the built-in core, but it is still controlled software. `release.lock.json` at the skill root records the approved release: `VERSION` and SHA-256 hashes of core runtime files (`scripts/compute.py`, `scripts/render.py`, `scripts/calc.py`, `assets/base_template.docx`).
+
+- `compute.py`, `render.py`, and `calc.py` verify `release.lock.json` before running and refuse an unlocked release or changed core files.
+- After editing core files, run tests/review, bump `VERSION`, then lock:
+  `python scripts/release_lock.py --approver "<human name>"`.
+- Development only: set `KALIBRASI_DEV=1` to bypass the core release gate while testing. Do not use it to issue reports.
+- `release.lock.json` must be committed alongside the core files.
 
 ## Profile lifecycle & ISO/IEC 17025
 
@@ -317,6 +327,7 @@ When adding a profile, document every token in the manifest `tokens` registry, w
 ├── SKILL.md
 ├── README.md
 ├── VERSION
+├── release.lock.json
 ├── assets/
 │   └── base_template.docx
 ├── docs/
@@ -335,7 +346,8 @@ When adding a profile, document every token in the manifest `tokens` registry, w
 │   ├── calc.py
 │   ├── make_base.py
 │   ├── profile_check.py
-│   └── profile_lock.py
+│   ├── profile_lock.py
+│   └── release_lock.py
 └── profiles/
     └── time/
         ├── profile.json

@@ -128,6 +128,12 @@ uses the generic four-part sheet on the profile `sections`.
 
 ## Profile lifecycle and locking
 
+Core software `general` has its own release lock: `release.lock.json` at the
+skill root hashes `VERSION`, `scripts/compute.py`, `scripts/render.py`,
+`scripts/calc.py`, and `assets/base_template.docx`. After editing core files,
+run tests/review and `python scripts/release_lock.py --approver "<name>"`.
+`KALIBRASI_DEV=1` bypasses the core gate for development only.
+
 - **Development phase**: an AI agent may create or edit the profile folder.
   Test with `KALIBRASI_PROFILE_DEV=1` or `profile_check.py`.
 - **Verification**: `python scripts/profile_check.py <name>` must pass (manifest,

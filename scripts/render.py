@@ -25,7 +25,7 @@ import zipfile
 from datetime import date
 from pathlib import Path
 
-from compute import normalize_sections, section_view
+from compute import normalize_sections, require_release_lock, section_view
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -972,6 +972,7 @@ def main():
                         help="Render one section id or index from a multi-section result.")
     parser.add_argument("--pdf", action="store_true")
     args = parser.parse_args()
+    require_release_lock()
 
     with open(args.input, encoding="utf-8-sig") as handle:
         data = json.load(handle)

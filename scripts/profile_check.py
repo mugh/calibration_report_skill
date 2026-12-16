@@ -33,6 +33,7 @@ def resolve_folder(target):
 
 def check(folder):
     os.environ["KALIBRASI_PROFILE_DEV"] = "1"
+    os.environ["KALIBRASI_DEV"] = "1"
     errors = []
     manifest_path = os.path.join(folder, "profile.json")
     if not os.path.isfile(manifest_path):

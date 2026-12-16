@@ -45,10 +45,14 @@ Check these before running any script. Do not assume this machine's paths.
 5. **Templates**: `assets/base_template.docx` is bundled. A custom DOCX from
    the user is optional; multi-section templates use the marker blocks in
    `references/placeholders.md`.
-6. **Profile governance**: production profiles must be checked, human-reviewed,
-   and locked (`profile_lock.py`); `compute.py` rejects unlocked profiles unless
-   `KALIBRASI_PROFILE_DEV=1` (development only). Calculation sheet footers
-   print skill version/commit and profile version/lock stamp for traceability.
+6. **Release/profile governance**: core `general` runtime files are protected by
+   `release.lock.json`; run `python scripts/release_lock.py --approver "<name>"`
+   after tests and human review. Profiles must be checked, human-reviewed, and
+   locked (`profile_lock.py`). `compute.py`/`render.py`/`calc.py` reject
+   unlocked or modified core files unless `KALIBRASI_DEV=1` (development only);
+   `compute.py` rejects unlocked profiles unless `KALIBRASI_PROFILE_DEV=1`
+   (development only). Calculation sheet footers print skill version/commit,
+   core release lock hash/approver, and profile version/lock stamp.
 
 ## Hard rules
 
