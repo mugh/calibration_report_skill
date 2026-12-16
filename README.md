@@ -1,6 +1,12 @@
 # calibration_report_skill
 
-A skill for producing calibration reports (certificate DOCX/PDF + calculation/traceability sheets) from instrument data, standard certificate data, readings, user-supplied uncertainty components, environmental conditions, and a report template.
+An **AI agent skill** (OpenCode-compatible skill folder, identified by `SKILL.md`) for producing calibration reports — certificate DOCX/PDF plus calculation/traceability sheets — from instrument data, standard certificate data, readings, user-supplied uncertainty components, environmental conditions, and a report template.
+
+This repository is not just a standalone Python calculator. It is meant to be loaded as a **skill for an AI agent**:
+
+- The AI agent reads `SKILL.md`, collects and organizes information (user data, standard database, template, report example), and maps it into the input JSON.
+- All calculations and document rendering are delegated to the Python scripts in this repo; the agent does not calculate or round by hand.
+- The agent performs QA on the generated output and reports the file paths.
 
 No arithmetic is done by hand: corrections, GUM uncertainty, CMC floor, optional conformity, and document rendering are all executed by the Python scripts in this repo.
 
