@@ -32,6 +32,7 @@ def resolve_folder(target):
 
 
 def check(folder):
+    os.environ["KALIBRASI_PROFILE_DEV"] = "1"
     errors = []
     manifest_path = os.path.join(folder, "profile.json")
     if not os.path.isfile(manifest_path):
@@ -142,6 +143,11 @@ def check(folder):
                 "manifest tokens.scalars not produced by any test: "
                 + ", ".join(missing)
             )
+    lock_path = os.path.join(folder, core.PROFILE_LOCK_FILE)
+    if os.path.isfile(lock_path):
+        locked, info = core.verify_profile_lock(folder, manifest)
+        if not locked:
+            errors.append(f"profile lock invalid: {info}")
     return errors
 
 

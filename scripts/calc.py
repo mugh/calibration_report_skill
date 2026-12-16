@@ -27,7 +27,7 @@ from render import (
     unit_text,
 )
 
-from compute import load_profile, normalize_sections, section_view
+from compute import load_profile, normalize_sections, section_view, software_version
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -35,6 +35,35 @@ PAGE_WIDTH = "29.7cm"
 PAGE_HEIGHT = "21cm"
 BORDER = "single;4;000000"
 HEADER_FILL = "D9D9D9"
+
+
+def version_line(result):
+    """Footer traceability stamp: software version/commit + profile version."""
+    sw = result.get("software") or software_version()
+    parts = [
+        f"Software: {sw.get('name', 'calibration_report_skill')} "
+        f"{sw.get('version', 'unknown')}"
+    ]
+    if sw.get("commit"):
+        parts.append(f"commit {sw['commit']}")
+    profile = result.get("profile") or "general"
+    if profile == "general":
+        parts.append("Profile: general (built-in)")
+    else:
+        pv = result.get("profile_version") or "unknown"
+        lock = result.get("profile_lock") or {}
+        if lock.get("locked"):
+            sha = (lock.get("sha256") or "")[:12]
+            lock_text = f"lock sha256 {sha}" if sha else "locked"
+            if lock.get("approved_by"):
+                lock_text += (
+                    f", approved by {lock['approved_by']} "
+                    f"{lock.get('approved_at', '')}".rstrip()
+                )
+        else:
+            lock_text = "UNLOCKED (development only)"
+        parts.append(f"Profile: {profile} v{pv} ({lock_text})")
+    return " | ".join(parts)
 
 
 # ---------------------------------------------------------------- formatting
@@ -605,6 +634,10 @@ def build_docx(data, result, path):
         "Gunakan bersama sertifikat dan data asli untuk audit traceability.",
         italic=True, size="7.5pt", spaceBefore="10pt",
     )
+    holder.para(
+        version_line(result),
+        size="7pt", spaceBefore="2pt",
+    )
 
     holder.save(path)
 
@@ -990,6 +1023,10 @@ def build_docx_multi(data, result, path):
         "Gunakan bersama sertifikat dan data asli untuk audit traceability.",
         italic=True, size="7.5pt", spaceBefore="10pt",
     )
+    holder.para(
+        version_line(result),
+        size="7pt", spaceBefore="2pt",
+    )
     holder.save(path)
 
 
@@ -1061,6 +1098,10 @@ def build_docx_profile(data, result, path, manifest, hooks):
         "Dokumen ini dihasilkan otomatis oleh skill laporan-kalibrasi. "
         "Gunakan bersama sertifikat dan data asli untuk audit traceability.",
         italic=True, size="7.5pt", spaceBefore="10pt",
+    )
+    holder.para(
+        version_line(result),
+        size="7pt", spaceBefore="2pt",
     )
     holder.save(path)
 

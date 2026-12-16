@@ -126,6 +126,28 @@ Keep the general envelope so `render.py` and `calc.py` keep working:
 `calc.py` calls the profile `calc` hook when defined; without it, `calc.py`
 uses the generic four-part sheet on the profile `sections`.
 
+## Profile lifecycle and locking
+
+- **Development phase**: an AI agent may create or edit the profile folder.
+  Test with `KALIBRASI_PROFILE_DEV=1` or `profile_check.py`.
+- **Verification**: `python scripts/profile_check.py <name>` must pass (manifest,
+  hooks, token registry, sample tests). Review formulas and sample output
+  manually.
+- **Approval & lock**: a human runs
+  `python scripts/profile_lock.py <name> --approver "<human name>"`. This
+  writes `profile.lock.json` with `approved_by`, `approved_at`, version, and
+  SHA-256 of runtime files (`profile.json`, `hooks.py`, `components.json`,
+  `templates/*`).
+- **Production gate**: `compute.py` blocks unlocked profiles and profiles whose
+  locked files changed. `KALIBRASI_PROFILE_DEV=1` is development-only and must
+  not be used to issue reports.
+- **Immutability**: after locking, do not edit profile runtime files. Make a new
+  version, re-check, human-review, and re-lock.
+
+Every calculation sheet footer prints a version stamp from the result
+(`software.version`, optional git commit, `profile_version`, `profile_lock`
+hash/approver) so the validated software and profile version are traceable.
+
 ## Worked example
 
 `profiles/time` is the reference implementation. Its profile-specific
@@ -149,4 +171,8 @@ keep this contract generic.
 5. Add templates under `templates/` if presentation differs. Use
    `profile_tokens` plus normal core tokens. Document exact row counts.
 6. Run `python scripts/profile_check.py <name>` until OK.
-7. Update this contract only if you add a new hook or result field.
+7. A human reviews the formulas, components, tokens, and sample output; then
+   locks the profile with
+   `python scripts/profile_lock.py <name> --approver "<human name>"`.
+   Never edit locked runtime files; create a new version and re-lock.
+8. Update this contract only if you add a new hook or result field.

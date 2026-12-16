@@ -11,11 +11,13 @@ Usage:
 
 import argparse
 import copy
+import hashlib
 import importlib.util
 import json
 import math
 import os
 import re
+import subprocess
 import sys
 from datetime import date
 
@@ -1266,6 +1268,92 @@ def _aggregate_overall(section_results):
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROFILES_DIR = os.path.join(ROOT, "profiles")
 SUPPORTED_PROFILE_SCHEMA = 1
+PROFILE_LOCK_FILE = "profile.lock.json"
+
+
+def software_version():
+    """Return skill version and git commit when available."""
+    version = "unknown"
+    version_path = os.path.join(ROOT, "VERSION")
+    if os.path.isfile(version_path):
+        with open(version_path, encoding="utf-8") as handle:
+            version = handle.read().strip() or "unknown"
+    commit = None
+    if os.path.isdir(os.path.join(ROOT, ".git")):
+        try:
+            result = subprocess.run(
+                ["git", "-C", ROOT, "rev-parse", "--short", "HEAD"],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=5,
+            )
+            if result.returncode == 0:
+                commit = result.stdout.strip() or None
+                if commit:
+                    status = subprocess.run(
+                        ["git", "-C", ROOT, "status", "--porcelain"],
+                        capture_output=True, text=True, encoding="utf-8",
+                        errors="replace", timeout=5,
+                    )
+                    if status.returncode == 0 and status.stdout.strip():
+                        commit += "-dirty"
+        except (OSError, subprocess.SubprocessError):
+            commit = None
+    return {"name": "calibration_report_skill", "version": version, "commit": commit}
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def profile_runtime_files(folder):
+    """Files whose change must invalidate a profile lock."""
+    files = []
+    for name in ("profile.json", "hooks.py", "components.json"):
+        path = os.path.join(folder, name)
+        if os.path.isfile(path):
+            files.append(name)
+    templates = os.path.join(folder, "templates")
+    if os.path.isdir(templates):
+        for current, dirs, names in os.walk(templates):
+            dirs.sort()
+            for name in sorted(names):
+                full = os.path.join(current, name)
+                rel = os.path.relpath(full, folder).replace("\\", "/")
+                files.append(rel)
+    return files
+
+
+def verify_profile_lock(folder, manifest):
+    """Return (locked, metadata_or_error)."""
+    lock_path = os.path.join(folder, PROFILE_LOCK_FILE)
+    if not os.path.isfile(lock_path):
+        return False, "profile is not locked (missing profile.lock.json)"
+    with open(lock_path, encoding="utf-8-sig") as handle:
+        lock = json.load(handle)
+    for field in ("name", "version", "result_schema_version"):
+        if lock.get(field) != manifest.get(field):
+            return False, f"lock {field} mismatch ({lock.get(field)!r} != {manifest.get(field)!r})"
+    files = lock.get("files") or {}
+    expected = set(profile_runtime_files(folder))
+    if set(files) != expected:
+        return False, (
+            "lock file list does not match profile files; re-run profile_check "
+            "and profile_lock after review"
+        )
+    for rel, digest in files.items():
+        full = os.path.join(folder, rel)
+        if not os.path.isfile(full) or sha256_file(full) != digest:
+            return False, f"locked file changed: {rel}"
+    return True, {
+        "lock_sha256": sha256_file(lock_path),
+        "approved_by": lock.get("approved_by"),
+        "approved_at": lock.get("approved_at"),
+        "version": lock.get("version"),
+    }
 
 
 def _merge_defaults(target, defaults):
@@ -1306,6 +1394,19 @@ def load_profile(name):
             f"{manifest['result_schema_version']!r} is not supported "
             f"(core supports {SUPPORTED_PROFILE_SCHEMA})."
         )
+    locked, lock_info = verify_profile_lock(folder, manifest)
+    if not locked and os.environ.get("KALIBRASI_PROFILE_DEV") != "1":
+        raise SystemExit(
+            f"Profile {name!r} is not approved for production: {lock_info}. "
+            "After profile_check passes and a human verifies it, run "
+            "`python scripts/profile_lock.py "
+            f"{name} --approver \"<name>\"`. For development only, set "
+            "KALIBRASI_PROFILE_DEV=1."
+        )
+    manifest["_locked"] = locked
+    manifest["_lock_info"] = (
+        lock_info if locked else {"lock_error": lock_info}
+    )
     hooks = None
     hooks_spec = manifest.get("hooks") or {}
     hook_file = hooks_spec.get("file") if isinstance(hooks_spec, dict) else None
@@ -1366,15 +1467,39 @@ def compute(data):
     empty, so callers must read each section.
     """
     profile_name = data.get("profile") or "general"
+    software = software_version()
+    profile_version = "built-in"
+    profile_locked = True
+    profile_lock_info = None
+
+    def finalize(top):
+        top["software"] = software
+        top["profile"] = profile_name
+        top["profile_version"] = profile_version
+        top["profile_locked"] = profile_locked
+        top["profile_lock"] = profile_lock_info
+        return top
+
     if profile_name != "general":
         manifest, hooks, folder = load_profile(profile_name)
+        profile_version = manifest.get("version")
+        profile_locked = bool(manifest.get("_locked"))
+        lock_info = manifest.get("_lock_info") or {}
+        profile_lock_info = {
+            "locked": profile_locked,
+            "sha256": lock_info.get("lock_sha256"),
+            "approved_by": lock_info.get("approved_by"),
+            "approved_at": lock_info.get("approved_at"),
+        } if profile_locked else {"locked": False, "error": lock_info.get("lock_error")}
         data = copy.deepcopy(data)
         _merge_defaults(data, manifest.get("defaults") or {})
         data["profile"] = manifest["name"]
         if hooks is not None and hasattr(hooks, "validate"):
             errors = hooks.validate(data, manifest) or []
             if errors:
-                return blocked_profile_result(manifest["name"], errors, data)
+                return finalize(
+                    blocked_profile_result(manifest["name"], errors, data)
+                )
         if hooks is not None and hasattr(hooks, "compute"):
             result = hooks.compute(data, profile_api(), manifest)
             if not isinstance(result, dict):
@@ -1383,7 +1508,7 @@ def compute(data):
                 )
             result["profile"] = manifest["name"]
             result.setdefault("ok", not result.get("blockers"))
-            return result
+            return finalize(result)
     common, sections = normalize_sections(data)
     section_results = []
 
@@ -1430,7 +1555,7 @@ def compute(data):
         top["ok"] = ok
         top["blockers"] = blockers
         top["warnings"] = warnings
-        return top
+        return finalize(top)
 
     standards = {}
     for section in section_results:
@@ -1459,7 +1584,10 @@ def compute(data):
                           for section in section_results)
         ),
     })
-    return top
+    return finalize(top)
+
+
+# ---------------------------------------------------------------- main
 
 
 def main():

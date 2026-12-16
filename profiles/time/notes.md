@@ -4,6 +4,11 @@ Profile-specific contract for `profiles/time`. The generic rules live in
 `references/profile-contract.md`; the token registry lives in `profile.json`
 (`tokens`).
 
+This folder is an unlocked reference example for development. Before using it
+to issue reports, run `profile_check.py time`, have a human review it, then run
+`profile_lock.py time --approver "<name>"`. `KALIBRASI_PROFILE_DEV=1` is for
+development only.
+
 Confirmed decisions:
 
 1. Frequency and time correction:
