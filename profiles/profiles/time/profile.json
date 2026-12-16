@@ -1,0 +1,93 @@
+{
+  "name": "time",
+  "version": "0.1.0",
+  "result_schema_version": 1,
+  "description": "Stopwatch / timer calibration from start-end time readings of UUT and frequency-generator + counter-timer standards. Relative accuracy scales deviations at display setpoints.",
+  "applies_to": {
+    "instrument": ["stopwatch", "timer"],
+    "quantity": "Time",
+    "raw_type": "start_end_time"
+  },
+  "defaults": {
+    "quantity": "Time",
+    "unit": "s",
+    "result_mode": "deviation",
+    "correction_method": "nearest",
+    "input_type": "Stopwatch / Timer"
+  },
+  "standards": {
+    "frequency_generator": {"required": true, "unit": "Hz"},
+    "counter_timer": {"required": true, "unit": "Hz"}
+  },
+  "presentation": {
+    "default": "count_up",
+    "variants": {
+      "count_up": {
+        "description": "Relative accuracy, absolute accuracy, uncertainty, paired second/minute table.",
+        "fields": [
+          "RELATIVE_ACCURACY_PCT",
+          "ABSOLUTE_ACCURACY_S_PER_MIN",
+          "U95",
+          "TOLERANSI",
+          "REFERENSI"
+        ],
+        "row_groups": ["SEC", "MIN"]
+      },
+      "timing_accuracy": {
+        "description": "Compact timing accuracy box. TIMING_ACCURACY = absolute accuracy in s/min (relative accuracy x 60).",
+        "fields": ["TIMING_ACCURACY", "UNCERTAINTY", "TOLERANSI", "REFERENSI"],
+        "row_groups": []
+      }
+    }
+  },
+  "tokens": {
+    "scalars": {
+      "TIME_FREQUENCY": "Frequency setpoint F in Hz",
+      "TIME_F_EFF": "Effective frequency F + counter correction + generator correction, in Hz",
+      "TIME_CORRECTION": "Time correction C_time = 1/F_eff - 1/F, in seconds",
+      "TIME_PERIOD_CORRECTION": "Alias of TIME_CORRECTION",
+      "TIME_DURATION": "Nominal setpoint duration used as T divisor, in seconds",
+      "RELATIVE_ACCURACY": "delta_t / T as a fraction",
+      "RELATIVE_ACCURACY_PCT": "Relative accuracy in percent (2 decimals)",
+      "ABSOLUTE_ACCURACY_S_PER_MIN": "Relative accuracy x 60, numeric s/min",
+      "ABSOLUTE_ACCURACY": "Relative accuracy x 60 with unit s/min",
+      "TIMING_ACCURACY": "Timing accuracy value in s/min (same as absolute accuracy)",
+      "U95": "Reported U at 95%, 2 significant figures, numeric seconds",
+      "UNCERTAINTY": "Reported U with sign and unit, e.g. +/- 0.42 s",
+      "TOLERANSI": "Acceptable Tolerance : <value> <unit>",
+      "TOLERANCE_VALUE": "Tolerance value with unit",
+      "REFERENSI": "Reference/procedure text (lab.procedure)",
+      "PROSEDUR": "Alias of REFERENSI",
+      "RESOLUSI": "UUT resolution with unit s"
+    },
+    "row_groups": {
+      "SEC_": {
+        "description": "Display setpoints in seconds (factor 1)",
+        "factor": 1,
+        "unit": "s",
+        "fields": ["SP", "DEV"]
+      },
+      "MIN_": {
+        "description": "Display setpoints in minutes (factor 60)",
+        "factor": 60,
+        "unit": "min",
+        "fields": ["SP", "DEV"]
+      },
+      "HOUR_": {
+        "description": "Display setpoints in hours (factor 3600)",
+        "factor": 3600,
+        "unit": "h",
+        "fields": ["SP", "DEV"]
+      }
+    }
+  },
+  "hooks": {
+    "file": "hooks.py",
+    "functions": ["validate", "compute", "calc"]
+  },
+  "rules": {
+    "no_extrapolation": true,
+    "expired_certificate_blocks": true,
+    "uncertainty_two_significant_figures": true
+  }
+}

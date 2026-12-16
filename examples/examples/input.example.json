@@ -1,0 +1,101 @@
+{
+  "uut": {
+    "nomet": "919974",
+    "nama": "THERMOMETER",
+    "merek": "WIKA",
+    "range": "0 - 160 deg C",
+    "setpoint": "",
+    "sn": "1915301952",
+    "tipe": "EN13190",
+    "resolusi": 0.1,
+    "referensi": "-",
+    "alamat": "DM-ST",
+    "pelanggan": "PT Dirgantara Indonesia",
+    "tanggal_terima": "2026-11-20",
+    "tanggal_kalibrasi": "2026-11-20",
+    "teknisi": "Wahyu Nanda Winasis",
+    "approver": "Rizki Ramadhana",
+    "lokasi": "On Site"
+  },
+  "standards": [
+    {
+      "nomet": "71355",
+      "nama": "Chill Oil Bath Thamson TV12LT",
+      "role": "standard",
+      "no_cer": "621-001/MET/05/06/2026",
+      "due": "2027-05-07",
+      "allowed": "Y",
+      "traceable": "KAN LK-042-IDN",
+      "resolusi": 0.01,
+      "cert_U": 2.7,
+      "cert_k": 2,
+      "drift": 0.01,
+      "uniformity": 0.74,
+      "stability": 0.09,
+      "corrections": [
+        {"setpoint": -20, "koreksi": -0.22},
+        {"setpoint": 30, "koreksi": 1.0},
+        {"setpoint": 80, "koreksi": 1.27}
+      ]
+    },
+    {
+      "nomet": "919892",
+      "nama": "Digital Thermohygro Lab Temp",
+      "role": "environment",
+      "no_cer": "23-003/MET/05/01/2026",
+      "due": "2027-01-07",
+      "allowed": "Y",
+      "traceable": "KAN LK-042-IDN"
+    }
+  ],
+  "points": [
+    {"setpoint": 10, "uut": [10], "std": [6.59, 6.6, 6.8]},
+    {"setpoint": 20, "uut": [20], "std": [17.83, 17.85, 17.86]},
+    {"setpoint": 30, "uut": [30], "std": [28.1, 28.25, 28.3]},
+    {"setpoint": 40, "uut": [40], "std": [38.3, 38.35, 38.36]}
+  ],
+  "components": [
+    {"name": "Resolution UUT", "type": "B", "distribution": "rectangular", "source": "uut_resolution", "c": 1},
+    {"name": "Certificate standard", "type": "B", "distribution": "normal", "source": "std_cert", "c": 1},
+    {"name": "Resolution standard", "type": "B", "distribution": "rectangular", "source": "std_resolution", "c": 1},
+    {"name": "Drift standard", "type": "B", "distribution": "rectangular", "source": "std_drift", "c": 1},
+    {"name": "Uniformity", "type": "B", "distribution": "rectangular", "source": "std_uniformity", "c": 1},
+    {"name": "Stability", "type": "B", "distribution": "rectangular", "source": "std_stability", "c": 1}
+  ],
+  "cmc": [{"lo": 0, "hi": 600, "u": 0.37}],
+  "environment": {
+    "temperature": {
+      "readings": [23.1, 23.2, 23.1],
+      "resolusi": 0.01,
+      "cert_U": 1.234,
+      "cert_k": 2,
+      "unit": "deg C"
+    },
+    "humidity": {
+      "readings": [55, 56, 55],
+      "resolusi": 0.1,
+      "cert_U": 3.8,
+      "cert_k": 2,
+      "unit": "%RH"
+    }
+  },
+  "conformity": {
+    "enabled": true,
+    "mode": "simple",
+    "tolerance": 1.0,
+    "rule_text": ""
+  },
+  "result_mode": "deviation",
+  "unit": "\u00b0C",
+  "quantity": "Temperature",
+  "input_type": "TC Type J",
+  "barometer": "N/A",
+  "gravitation": "N/A",
+  "footnote": "* Setpoint not part of accreditation scope",
+  "lab": {
+    "procedure": "IK-T006 Rev 4",
+    "doc_no": "",
+    "accreditation": "KAN LK-042-IDN"
+  },
+  "options": {"skip_blocked_points": false}
+}

@@ -17,7 +17,9 @@ In short:
 3. **`render.py`** fills the template placeholders, clones multi-section blocks, trims unused rows, and exports DOCX + PDF. **`calc.py`** builds the calculation evidence sheet (DOCX + PDF), using a profile `calc` hook when present.
 4. **The AI agent performs QA**: checks leftover tokens, page count, tables, and compares sample rows against `result.json` (not recomputing by hand), then reports file paths.
 
-Profiles such as `time` are also Python code (`profiles/time/hooks.py`), called by `compute.py` / `calc.py`. The agent may write a new profile as code, but all calculations are still executed by the scripts.
+Profiles such as `time` are also Python code (`profiles/time/hooks.py`), called by `compute.py` / `calc.py`. An AI agent may draft a new profile **during development only**; before it is used to issue reports, the profile must pass `profile_check.py`, be reviewed and locked by a human, and carry a lock file (see **Profile lifecycle & ISO/IEC 17025**). All calculations are still executed by the scripts.
+
+The calculation sheet footer carries a version stamp: skill version (`VERSION`), git commit when the skill folder has `.git`, profile version, and the profile lock hash/approver when locked. This gives assessors a traceable record of the validated software/profile version used for a report.
 
 ## Features
 
@@ -74,9 +76,27 @@ python scripts/profile_check.py <name>
 
 The checker verifies the manifest, `result_schema_version`, hook functions, token registry (`tokens.scalars` / `tokens.row_groups`), and runs all test inputs in the profile folder.
 
+## Profile lifecycle & ISO/IEC 17025
+
+- **Development only**: an AI agent or developer may create or modify `profiles/<name>/` (manifest, `hooks.py`, tokens, tests). This is not allowed at production runtime.
+- **Verification**: run `python scripts/profile_check.py <name>` until it passes; review the formulas, components, tokens, and sample output manually.
+- **Human approval & locking**: a human runs
+  `python scripts/profile_lock.py <name> --approver "<human name>"`.
+  This writes `profile.lock.json` containing the profile version and SHA-256
+  hashes of runtime files (`profile.json`, `hooks.py`, `components.json`,
+  `templates/*`).
+- **Production gate**: `compute.py` refuses an unlocked profile, or a profile
+  whose locked files changed, and exits with an explicit message. For
+  development testing only, set `KALIBRASI_PROFILE_DEV=1`; that must not be
+  used to issue reports.
+- **Version stamp**: every calculation sheet footer prints skill version,
+  git commit when available, profile name/version, and the profile lock
+  hash + approver when locked. The time profile in this repo is an unlocked
+  reference example; approve and lock it before production use.
+
 ## Extending for a specific calibration
 
-If you need a calibration that `general` does not cover, you can ask another AI agent to add a profile instead of modifying the core:
+If you need a calibration that `general` does not cover, you can ask another AI agent to add a profile instead of modifying the core (development phase):
 
 1. Give the agent the raw input example, the calculation formula, the uncertainty component list/sample, and the desired report layout.
 2. Ask it to create `profiles/<name>/` following `references/profile-contract.md`:
@@ -85,9 +105,11 @@ If you need a calibration that `general` does not cover, you can ask another AI 
    - `tests/input.example.json` (plus expected notes);
    - `notes.md` documenting formulas, assumptions, limitations, and tokens.
 3. Run `python scripts/profile_check.py <name>` until it passes.
-4. Use `"profile": "<name>"` in the input JSON for compute, render, and calculation sheet.
+4. A human reviews the result, then locks it:
+   `python scripts/profile_lock.py <name> --approver "<human name>"`.
+5. Use `"profile": "<name>"` in the input JSON for compute, render, and calculation sheet. Do not edit `hooks.py` after locking without re-running check and re-locking.
 
-`compute` and `calc` remain in Python; the agent only writes/maps the profile code and input data. Examples and profiles should document every profile token in the manifest registry.
+`compute` and `calc` remain in Python; the agent only writes/maps the profile code and input data during development. Examples and profiles should document every profile token in the manifest registry.
 
 ## Requirements
 
@@ -182,8 +204,17 @@ The calculation sheet is internal calculation evidence, not a certificate, and c
 ### 4. Profiles
 
 ```bash
+# development/checking (unlocked profile allowed in this process only)
+export KALIBRASI_PROFILE_DEV=1   # PowerShell: $env:KALIBRASI_PROFILE_DEV = "1"
 python scripts/compute.py profiles/time/tests/input.example.json -o result.json
 python scripts/profile_check.py time
+```
+
+Production use requires human approval and a lock file:
+
+```bash
+python scripts/profile_lock.py time --approver "Mughni Yumashar"
+python scripts/compute.py profiles/time/tests/input.example.json -o result.json
 ```
 
 Profile contract: `references/profile-contract.md`.
@@ -195,6 +226,7 @@ Reference implementation: `profiles/time/` (notes in `profiles/time/notes.md`).
 .
 ├── SKILL.md
 ├── README.md
+├── VERSION
 ├── assets/
 │   └── base_template.docx
 ├── docs/
@@ -212,7 +244,8 @@ Reference implementation: `profiles/time/` (notes in `profiles/time/notes.md`).
 │   ├── render.py
 │   ├── calc.py
 │   ├── make_base.py
-│   └── profile_check.py
+│   ├── profile_check.py
+│   └── profile_lock.py
 └── profiles/
     └── time/
         ├── profile.json
