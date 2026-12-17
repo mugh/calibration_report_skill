@@ -23,7 +23,8 @@
 | `input_type` | string | e.g. `TC Type J`, `PT-100`, `1mA=500V`, `-`. |
 | `barometer` | string | Display value, default `N/A`. |
 | `gravitation` | string | Display value, default `N/A`. |
-| `footnote` | string | Extra note for page 1. |
+| `footnote` | string | Extra note for page 1. A scope footnote is appended automatically when the logo is shown and some points are out of scope. |
+| `logo_file` | string | Optional. Accreditation logo PNG name, default `logo_iso17025.png` (any `logo_iso17025*.png` accepted). Detection also matches identical bytes to the reusable asset `assets/logo_iso17025.png`; `lab.logo_file` is also accepted. Templates are user input and are not modified. |
 | `lab` | object | `procedure`, `doc_no`, `accreditation`, `cert_no`. |
 | `options` | object | `skip_blocked_points` (bool). |
 
@@ -241,6 +242,16 @@ unit change. Without conversion, CMC and setpoints use the same UUT unit. If
 several ranges contain the setpoint, use the highest `u`. If none contains it,
 no CMC.
 
+A point is **in accreditation scope** when `cmc` has a range covering its
+setpoint (`in_scope: true` in result JSON). Across the whole report, the
+accreditation logo is kept only when `in_scope_points / total_points > 0.5`
+(strictly more than 50%); otherwise the logo (`logo_iso17025.png`) is removed
+from the output DOCX and no rows are marked. When the logo is shown and some
+points are out of scope, those rows get `* ` prepended to `R#_SP` /
+`S#_R#_SP` (for example `* 40`) and the scope footnote is added. Result JSON
+exposes `accreditation: {logo_file, total_points, in_scope_points,
+out_of_scope_points, ratio, threshold, show_logo}` per report and per section.
+
 ## environment
 
 ```json
@@ -365,7 +376,9 @@ Rounding:
 ## Result JSON
 
 `ok`, `blockers`, `warnings`, `conversion`, `points`, `overall`,
-`environment`, `conformity`, `result_mode`.
+`environment`, `conformity`, `result_mode`, `accreditation`,
+`software`, `release_lock`, `profile`, `profile_version`,
+`profile_locked`, `profile_lock`.
 
 Each point: `setpoint`, `uut_readings`, `std_readings` (UUT unit),
 `std_readings_raw` (standard unit), `uut_mean`, `std_mean`, `std_mean_raw`,
@@ -376,7 +389,7 @@ Each point: `setpoint`, `uut_readings`, `std_readings` (UUT unit),
 `pct_result_std`, `pct_result_uut`, `components` (`ui` in its source unit,
 `c_template` original, `c` effective for the UUT unit, `domain`, `note`
 records formula and sensitivity conversion), `uc`, `nu_eff`, `k`,
-`U_computed`, `U_report`, `cmc`, `cmc_applied`, `tolerance`,
+`U_computed`, `U_report`, `cmc`, `cmc_applied`, `in_scope`, `tolerance`,
 `tolerance_percent`, `status`, `decimals`.
 
 ## Report raw-reading tokens

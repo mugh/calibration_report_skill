@@ -20,8 +20,9 @@ In short:
 
 1. **The AI agent only sorts and organizes data**: reads the user's data / standard database, maps units, roles (standard vs environment), uncertainty components, sections, profile, and template into an input JSON. No manual calculation.
 2. **`compute.py` performs all calculations**: standard corrections (linear interpolation or nearest point), unit conversion, deviation/correction, GUM uncertainty, CMC, conformity, and environment budgets. Output: `result.json`. If `ok=false`, the agent shows `blockers` and stops.
-3. **`render.py`** fills the template placeholders, clones multi-section blocks, trims unused rows, and exports DOCX + PDF. **`calc.py`** builds the calculation evidence sheet (DOCX + PDF), using a profile `calc` hook when present.
-4. **The AI agent performs QA**: checks leftover tokens, page count, tables, and compares sample rows against `result.json` (not recomputing by hand), then reports file paths.
+3. **`preflight.py` checks the template before rendering**: if any placeholder is unknown or resolves to `-`/`N/A` because input info is missing, the agent stops and asks the user first (not after rendering).
+4. **`render.py`** fills the template placeholders, clones multi-section blocks, trims unused rows, and exports DOCX + PDF. **`calc.py`** builds the calculation evidence sheet (DOCX + PDF), using a profile `calc` hook when present.
+5. **The AI agent performs QA**: checks leftover tokens, schema validation, `view issues`/text, page/tables, and compares sample rows against `result.json` (not recomputing by hand), then reports file paths. Screenshots are conditional—only for new/changed layouts, flagged issues, or specific suspect pages—not every page by default. Placeholder reading/preflight uses Python zip/XML directly, not an officecli subprocess.
 
 Profiles such as `time` are also Python code (`profiles/time/hooks.py`), called by `compute.py` / `calc.py`. An AI agent may draft a new profile **during development only**; before it is used to issue reports, the profile must pass `profile_check.py`, be reviewed and locked by a human, and carry a lock file (see **Profile lifecycle & ISO/IEC 17025**). All calculations are still executed by the scripts.
 
@@ -40,6 +41,7 @@ The calculation sheet footer carries a version stamp: skill version (`VERSION`),
 - **Complete placeholders**: scalar, row, explicit raw (`S#`, `U#`), joined raw (`STD_RAW`, `UUT_RAW`), generic `RAW*`, `% error` / `% result`, environment, and additional reference.
 - **Multi-section templates**: `[[SECTION_BEGIN]] ... [[SECTION_END]]` blocks are cloned per section; clones after the first start on a new page.
 - **Automatic row trimming**: result/point rows (`R#`) and profile row groups (`SEC_`, `MIN_`, `HOUR_`, ...) beyond the data count are removed automatically.
+- **Accreditation logo scope rule**: points in CMC/accredited scope are counted across the whole report; the reusable logo asset is `assets/logo_iso17025.png`. The logo in a user-supplied template is detected by standardized filename (`logo_iso17025*.png`) or identical image bytes, and kept only when in-scope points are strictly >50% (otherwise removed). When kept, out-of-scope setpoint rows get `* ` prefix (e.g. `* 40`) and the scope footnote when the template uses `FOOTNOTE`/`SCOPE_NOTE`. Templates are never rewritten for this; they remain user input.
 - **Profile layer**: `general` is the core; other profiles add defaults, validation/computation hooks, profile-specific tokens, a token registry, templates, and optional calculation sheets via the contract in `references/profile-contract.md`.
 - **Reference `time` profile**: stopwatch/timer calibration from raw start/end times of UUT and frequency-generator + counter-timer standards, relative accuracy, with `count_up` / `timing_accuracy` presentation.
 
@@ -182,7 +184,23 @@ python scripts/compute.py input.json -o result.json
 
 If `result.ok` is false, show `blockers` to the user and stop.
 
-### 2. Render the certificate
+### 2. Preflight template placeholders (early gate)
+
+Before rendering, check that the template's placeholders can all be filled:
+
+```bash
+python scripts/preflight.py --input input.json --result result.json \
+  --template "path/template.docx"
+```
+
+Omit `--template` to check the base template, and add `--section <id>` when rendering one section.
+
+- Exit code 0 (`ok: true`) → continue.
+- Exit code 2 (`ok: false`) → stop and ask the user for the missing information, or ask them to fix/remove unknown placeholders in the template. Do not render first and fix leftover tokens at the end.
+- `missing[].hint` tells which input field/token is needed. `missing_value` means a token resolves to `-`/`N/A` because the input lacks that info (for example `CERT_NO`, `SUHU`, `BARO`, `ADDITIONAL_REFERENCE`). `unknown_token` means the token is not produced by core or the active profile. `template_capability` catches the base template used for multi-section input.
+- Auto-trimmed rows (extra `R#` rows and extra profile row groups) are ignored; slot tokens beyond reading count (`S2`/`U2`) are not treated as missing.
+
+### 3. Render the certificate
 
 Base template:
 
@@ -208,7 +226,7 @@ Multi-section templates use marker blocks:
 [[SECTION_END]]
 ```
 
-### 3. Calculation/traceability sheet
+### 4. Calculation/traceability sheet
 
 ```bash
 python scripts/calc.py --input input.json --result result.json \
@@ -217,7 +235,7 @@ python scripts/calc.py --input input.json --result result.json \
 
 The calculation sheet is internal calculation evidence, not a certificate, and contains no PASS/FAIL or conformity conclusions. A profile may define a `calc` hook for flexible content (for example narrative paragraphs instead of tables).
 
-### 4. Profiles
+### 5. Profiles
 
 ```bash
 # development/checking (unlocked profile allowed in this process only)
@@ -335,7 +353,8 @@ When adding a profile, document every token in the manifest `tokens` registry, w
 ├── VERSION
 ├── release.lock.json
 ├── assets/
-│   └── base_template.docx
+│   ├── base_template.docx
+│   └── logo_iso17025.png
 ├── docs/
 │   ├── workflow.drawio
 │   └── workflow.svg
@@ -350,6 +369,7 @@ When adding a profile, document every token in the manifest `tokens` registry, w
 │   ├── compute.py
 │   ├── render.py
 │   ├── calc.py
+│   ├── preflight.py
 │   ├── make_base.py
 │   ├── profile_check.py
 │   ├── profile_lock.py

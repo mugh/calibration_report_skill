@@ -1,14 +1,16 @@
 {
   "name": "calibration_report_skill",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "approved_by": "Mughni Yumashar",
-  "approved_at": "2026-12-16",
-  "note": "Initial release lock",
+  "approved_at": "2026-12-17",
+  "note": "Release 0.3.0: preflight gate, XML token reader, accreditation logo scope rule",
   "files": {
-    "VERSION": "1f930dd1f133c1f97a94fe3acb8db34372cf4c01ffdb2b3ff4ca72f9494121e9",
-    "scripts/compute.py": "99013ec7799a8cedb529d6e9c5c31f38bdbc01203a9ee34ed260dead9d1e080b",
-    "scripts/render.py": "dbd1db9b8b3a194c514a7337e49ba5bcb1c0ccc0c096f9bb17074523b6d6374c",
+    "VERSION": "d915cc95d6ca8f47ae297713ed46d4e5c5d99ddd29fc3c61e263bdf305f2b5b0",
+    "scripts/compute.py": "b7c3331e536effec8c9792026ef07d8a2c4af1a695124d8b10012193560fe559",
+    "scripts/render.py": "a8dd082a13a60c26d0d827788a0267d88fd70ff4b9fbfc94a57088dac10d8bad",
     "scripts/calc.py": "ee9f0046fcd319d4be0610dad0557a7b6ff79cd2b55f8a9c81e5753a143970d6",
-    "assets/base_template.docx": "c6a3e8ea0cbe23dce3819038b9b82521066cbead66ddc33527e9f96a4a89c9da"
+    "scripts/preflight.py": "e334c9b62fe878e7384afcb87f3b0d61e8b442745c561acfd656ec1ae1d72316",
+    "assets/base_template.docx": "c6a3e8ea0cbe23dce3819038b9b82521066cbead66ddc33527e9f96a4a89c9da",
+    "assets/logo_iso17025.png": "f08d40fcebd50ed24fa3ba9b3c31a8d2917383fa5ebbc20de7b5e15acdde6030"
   }
 }

@@ -134,6 +134,17 @@ Check these before running any script. Do not assume this machine's paths.
 17. A multi-section report is all-or-nothing. If any section is blocked, the
     certificate is blocked. Do not issue a partial certificate with one
     function missing.
+18. Accreditation logo rule: a point is in scope when it has CMC coverage
+    (`cmc`/cakupan range; conversion active means out of scope). Show the logo
+    only when in-scope points are strictly more than 50% of total setpoints
+    across the whole report. If <=50%, remove the logo and do not mark any
+    rows. If shown and some points are out of scope, prepend `* ` to those
+    rows' setpoint values (`* 40` via `R#_SP`, `S#_R#_SP`) and add the scope
+    footnote. The reusable logo asset is `assets/logo_iso17025.png`; detection
+    matches that standardized filename (or `logo_iso17025*.png`) OR identical
+    image bytes (so a Word-inserted copy named image1.png is recognized).
+    Override with `logo_file` or `lab.logo_file`. Never modify the user's
+    template to standardize it; the template is user input.
 
 ## Workflow
 
@@ -289,7 +300,35 @@ conversion to the UUT unit, drift formulas, deviation/correction, GUM
 combination, Welch–Satterthwaite, CMC floor, environment budgets, per-point
 tolerance, and conformity.
 
-### 6. Render DOCX and PDF
+### 6. Preflight template placeholders (early gate)
+
+Before rendering or building the calculation sheet, check the user's DOCX
+template against the result:
+
+```bash
+python scripts/preflight.py --input input.json --result result.json \
+  --template "path\\template.docx"
+```
+
+Omit `--template` to check `assets/base_template.docx`. Add `--section <id>` when
+rendering one section with unprefixed tokens.
+
+- Exit code 0 (`ok: true`): continue to render.
+- Exit code 2 (`ok: false`): stop. Show `missing[]` to the user and ask for the
+  missing information first (the `hint` says which input field/token is
+  needed), or ask them to fix/remove unknown placeholders in the template.
+  Do not render first and clean up leftover tokens at the end.
+- Unknown tokens (`issue: unknown_token`) are placeholders the core and active
+  profile do not produce. Missing values (`issue: missing_value`, value `-` or
+  `N/A`) mean the template asks for information the input does not supply yet
+  (for example `CERT_NO`, `SUHU`, `BARO`, `ADDITIONAL_REFERENCE`).
+- Rows that will be auto-trimmed are ignored (extra `R#` rows beyond the point
+  count, and extra profile row-group rows such as `SEC_4` beyond the display
+  count). Slot tokens such as `S2`/`U2` beyond the actual reading count are not
+  treated as missing.
+- The base template is caught early for multi-section input (`template_capability`).
+
+### 7. Render DOCX and PDF
 
 Base template (neutral, follows the common two-page layout):
 
@@ -327,7 +366,7 @@ python scripts/render.py --input input.json --result result.json \
 PDF export uses Microsoft Word COM. If Word is unavailable, deliver the DOCX
 and say the PDF could not be rendered.
 
-### 7. Build the calculation sheet
+### 8. Build the calculation sheet
 
 Three user-facing deliverables:
 
@@ -353,24 +392,38 @@ block per section in the same document. It also writes a DOCX next to the PDF.
 Use Indonesian labels in the calculation sheet; it is an internal document for
 review. Never deliver it when `result.ok` is false.
 
-### 8. QA before delivery
+### 9. QA before delivery
 
-- `officecli view "<out>.docx" text` and check: correct names, dates,
-  standard list, result mode label, and PASS/FAIL only when requested. For a
-  custom template, compare against the user's layout; leftover `{{...}}` tokens
-  are reported by the renderer and must be resolved with the user.
-- `officecli view "<out>.docx" screenshot --page 1 -o page1.png` and page 2.
-  Read the images. Check table overflow, clipped text, blank rows, and that
-  the document is exactly two pages unless the user's template says otherwise.
-- For a multi-section report, check every section block: label, unit, rows,
-  result, and PASS/FAIL. A missing block leaves `S#_` tokens behind; resolve
-  with the user or render that section with `--section`.
-- Compare three random rows against `result.json` (STD, corrected STD, result,
-  U). Do not trust the template to round.
-- `officecli view "<out>_perhitungan.docx" text` and screenshot every page.
-  Check: raw readings match the input, correction arithmetic, `c_template` vs
-  effective `c`, `U`, and CMC note. The four sections must be present.
-- Report the DOCX path, the certificate PDF path, and the calculation PDF path.
+Use cheap checks first. Do not take screenshots of every page by default; images
+cost vision tokens. Screenshot only when layout is new/changed, an automated
+check flags an issue, or a visual spot-check is genuinely needed (one or two
+pages, not the whole document).
+
+1. Read the `render.py` JSON: `leftover_tokens` must be empty; review
+   `warnings` (row overflow, truncated raw slots, missing markers). `preflight.py`
+   must already have passed.
+2. Run `officecli validate "<out>.docx"` for schema validity (short output).
+3. Run `officecli view "<out>.docx" issues` for layout warnings such as
+   overflow/clipping/page issues. Use `officecli view "<out>.docx" text` when
+   content needs checking (names, dates, standard list, result-mode label,
+   PASS/FAIL only when requested, multi-section blocks). Check the render JSON
+   `logo` field: when `result.accreditation.show_logo` is false the
+   `logo_iso17025.png` drawing must be removed (`logo_hidden: true`); when true
+   and `out_of_scope_points` > 0, those setpoint rows must show `*`.
+4. For a custom template compare content against the user's layout; leftover
+   `{{...}}` tokens are reported by the renderer and must be resolved with the
+   user. For a multi-section report check every section block: label, unit,
+   rows, result, and PASS/FAIL; a missing block leaves `S#_` tokens behind.
+5. Compare three random rows against `result.json` (STD, corrected STD, result,
+   U). Do not trust the template to round.
+6. Calculation sheet: check `officecli view "<out>_perhitungan.docx" issues`
+   and `text`; verify raw readings, correction arithmetic, `c_template` vs
+   effective `c`, `U`, CMC note, version stamp footer, and the four sections.
+7. Only if needed, take a screenshot of the specific suspect page (for example
+   `officecli view "<out>.docx" screenshot --page 1 -o page1.png`, or `--grid`
+   for layout diagnostics) and read it. Never default to screenshotting every
+   page of both certificate and calculation sheet.
+8. Report the DOCX path, the certificate PDF path, and the calculation PDF path.
 
 ## Input schema
 

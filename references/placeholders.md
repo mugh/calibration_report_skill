@@ -51,7 +51,9 @@ A custom template must be a DOCX. PDF, LaTeX, or an image cannot be filled.
 | `{{TOLERANSI}}` | `Acceptable tolerance: ± ...` | Empty when conformity is off |
 | `{{CONFORMITY}}` | `PASS [X] FAIL [ ]` and similar | `Conformity assessment not requested.` when off |
 | `{{RULE}}` | Decision rule text | Empty when conformity is off |
-| `{{FOOTNOTE}}` | `footnote` plus `result.warnings` | One paragraph |
+| `{{FOOTNOTE}}` | `footnote` plus `result.warnings`; adds `* Setpoint not part of accreditation scope` when the logo is shown and some points are out of scope | One paragraph |
+| `{{SCOPE_NOTE}}` | `* Setpoint not part of accreditation scope` or empty | When logo is shown and out-of-scope points exist |
+| `{{ACCREDITATION_NOTE}}` | Alias of `SCOPE_NOTE` | |
 | `{{DOC_NO}}` | `lab.doc_no` | |
 | `{{CERT_NO}}` | Report certificate number from `cert_no` (also `lab.cert_no`), supplied by the user | `-` when absent; never derived from the instrument or a standard |
 | `{{NO_CERT}}` | Alias of `{{CERT_NO}}` | |
@@ -71,7 +73,9 @@ so on.
 | Token | Filled with | Unit |
 |---|---|---|
 | `{{R{n}_NO}}` | Point number | - |
-| `{{R{n}_SP}}` | Setpoint | UUT |
+| `{{R{n}_SP}}` | Setpoint; prefixed with `* ` (e.g. `* 40`) when the logo is shown and the point is out of accreditation scope | UUT |
+| `{{R{n}_MARK}}` | `*` for an out-of-scope point when logo shown, else empty | - |
+| `{{R{n}_IN_SCOPE}}` | `Y` if CMC/scope covers the setpoint, else `N` | - |
 | `{{R{n}_STD}}` | Standard mean | UUT (converted when `conversion` is active) |
 | `{{R{n}_UUT}}` | UUT mean | UUT |
 | `{{R{n}_CORR}}` | Total standard correction | UUT |

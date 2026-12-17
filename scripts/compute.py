@@ -1167,6 +1167,7 @@ def _compute_one(data):
             "U_computed_2sf": round_sig(U_computed, 2),
             "cmc": cmc,
             "cmc_applied": cmc_applied,
+            "in_scope": cmc is not None,
             "U_report": U_report,
             "U_report_2sf": round_sig(U_report, 2),
             "tolerance": point_tolerance,
@@ -1275,7 +1276,9 @@ CORE_RUNTIME_FILES = (
     "scripts/compute.py",
     "scripts/render.py",
     "scripts/calc.py",
+    "scripts/preflight.py",
     "assets/base_template.docx",
+    "assets/logo_iso17025.png",
 )
 
 
@@ -1585,6 +1588,29 @@ def compute(data):
         result["std_unit"] = result.get("std_unit") or ""
         section_results.append(result)
 
+    all_points = [
+        point for section in section_results for point in section.get("points", [])
+    ]
+    total_points = len(all_points)
+    in_scope_points = sum(1 for point in all_points if point.get("in_scope"))
+    scope_ratio = in_scope_points / total_points if total_points else 0.0
+    logo_file = str(
+        data.get("logo_file")
+        or (data.get("lab") or {}).get("logo_file")
+        or "logo_iso17025.png"
+    )
+    accreditation = {
+        "logo_file": logo_file,
+        "total_points": total_points,
+        "in_scope_points": in_scope_points,
+        "out_of_scope_points": total_points - in_scope_points,
+        "ratio": scope_ratio,
+        "threshold": 0.5,
+        "show_logo": total_points > 0 and scope_ratio > 0.5,
+    }
+    for section in section_results:
+        section["accreditation"] = accreditation
+
     multiple = len(section_results) > 1
 
     def flatten(key):
@@ -1603,6 +1629,7 @@ def compute(data):
         "profile": data.get("profile", "general"),
         "blockers": blockers,
         "warnings": warnings,
+        "accreditation": accreditation,
         "sections": section_results,
         "environment": (
             section_results[0].get("environment", {}) if section_results else {}

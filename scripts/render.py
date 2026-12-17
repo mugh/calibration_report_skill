@@ -216,17 +216,24 @@ def run(args, check=True):
 
 
 def doc_tokens(path):
-    last = None
-    for _ in range(3):
-        result = run(["raw", path, "/document"], check=False)
-        if result.returncode == 0 and "<w:document" in result.stdout:
-            return set(re.findall(r"\{\{([A-Z0-9_]+)\}\}", result.stdout))
-        last = result
-        time.sleep(0.5)
-    sys.stderr.write((last.stdout if last else "") + (last.stderr if last else ""))
-    raise SystemExit(
-        f"officecli could not read {path}. Close the file in Word and retry."
+    """Read {{TOKEN}} placeholders directly from the DOCX package.
+
+    Uses Python zip/XML instead of an officecli subprocess. Text runs in each
+    paragraph are joined, so tokens split across Word runs are still detected.
+    """
+    try:
+        with zipfile.ZipFile(path) as source:
+            raw = source.read("word/document.xml")
+    except (zipfile.BadZipFile, KeyError, OSError) as exc:
+        raise SystemExit(f"Could not read DOCX template {path}: {exc}")
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise SystemExit(f"Could not parse DOCX XML {path}: {exc}")
+    text = "".join(
+        node.text or "" for node in root.iter(f"{{{W_NS}}}t")
     )
+    return set(re.findall(r"\{\{([A-Z0-9_]+)\}\}", text))
 
 
 # ---------------------------------------------------------------- values
@@ -285,6 +292,21 @@ def build_values(data, result):
         or "-"
     )
 
+    accreditation = result.get("accreditation") or {}
+    show_logo = bool(accreditation.get("show_logo"))
+    any_out_of_scope = show_logo and any(
+        not point.get("in_scope") for point in points
+    )
+    scope_note = (
+        "* Setpoint not part of accreditation scope" if any_out_of_scope else ""
+    )
+    footnote_items = [data.get("footnote", "")] + list(result.get("warnings", []))
+    footnote_joined = " ".join(
+        str(item) for item in footnote_items if item
+    )
+    if scope_note and "* Setpoint not part of" not in footnote_joined:
+        footnote_joined = (footnote_joined + " " + scope_note).strip()
+
     # Free-text reference supplied by the user for the report only. It is not
     # looked up, validated, or used in any calculation.
     extra_reference = data.get("additional_reference")
@@ -333,11 +355,9 @@ def build_values(data, result):
         "TOLERANSI": tol_text,
         "CONFORMITY": conformity_text,
         "RULE": rule,
-        "FOOTNOTE": " ".join(
-            item for item in
-            [data.get("footnote", "")] + list(result.get("warnings", []))
-            if item
-        ),
+        "FOOTNOTE": footnote_joined,
+        "SCOPE_NOTE": scope_note,
+        "ACCREDITATION_NOTE": scope_note,
         "DOC_NO": data.get("lab", {}).get("doc_no", ""),
         "STD_LIST": ", ".join(
             str(s.get("nomet"))
@@ -373,8 +393,14 @@ def build_values(data, result):
             fmt(sum(raw_values) / len(raw_values), raw_dec)
             if raw_values else "-"
         )
+        in_scope = bool(point.get("in_scope"))
+        out_marked = show_logo and not in_scope
         values[f"R{index}_NO"] = str(index)
-        values[f"R{index}_SP"] = f"{point['setpoint']:g}"
+        values[f"R{index}_SP"] = (
+            ("* " if out_marked else "") + f"{point['setpoint']:g}"
+        )
+        values[f"R{index}_MARK"] = "*" if out_marked else ""
+        values[f"R{index}_IN_SCOPE"] = "Y" if in_scope else "N"
         values[f"R{index}_STD"] = fmt(point.get("std_mean"), std_dec)
         values[f"R{index}_UUT"] = fmt(point.get("uut_mean"), uut_dec)
         values[f"R{index}_UUT_RAW"] = ", ".join(fmt(x, uut_dec) for x in uuts)
@@ -849,6 +875,203 @@ def check_row_warnings(template_tokens, points, prefix, label):
     return []
 
 
+def coalesce_tokens_in_docx(path):
+    """Join {{TOKEN}} fragments split across Word runs inside each paragraph.
+
+    Word frequently splits a typed placeholder across multiple ``w:t`` runs.
+    The fill step searches for the whole token string, so coalescing makes the
+    replacement reliable. Only document.xml is touched; markers are not braces.
+    """
+    with zipfile.ZipFile(path) as source:
+        order = [entry.filename for entry in source.infolist()]
+        entries = {name: source.read(name) for name in order}
+    changed_any = False
+    for part in ("word/document.xml",):
+        if part not in entries:
+            continue
+        raw_xml = entries[part].decode("utf-8", errors="replace")
+        declarations = re.findall(r'xmlns:([A-Za-z0-9_.]+)\s*=\s*"([^"]*)"', raw_xml)
+        for prefix, uri in declarations:
+            try:
+                ET.register_namespace(prefix, uri)
+            except ValueError:
+                pass
+        root = ET.fromstring(entries[part])
+        changed = False
+
+        def set_node_text(node, value):
+            node.text = value
+            if value and (value[0].isspace() or value[-1].isspace()):
+                node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+
+        for paragraph in root.iter(f"{{{W_NS}}}p"):
+            nodes = list(paragraph.iter(f"{{{W_NS}}}t"))
+            if not nodes:
+                continue
+            while True:
+                texts = [node.text or "" for node in nodes]
+                joined = "".join(texts)
+                starts = []
+                position = 0
+                for item in texts:
+                    starts.append(position)
+                    position += len(item)
+                split = None
+                for match in re.finditer(r"\{\{[^{}]+\}\}", joined):
+                    start, end = match.span()
+                    hit = [
+                        index for index in range(len(nodes))
+                        if starts[index] < end
+                        and starts[index] + len(texts[index]) > start
+                    ]
+                    if len(hit) > 1:
+                        split = (match, hit, start, end, texts)
+                        break
+                if split is None:
+                    break
+                match, hit, start, end, texts = split
+                first, last = hit[0], hit[-1]
+                first_rel = start - starts[first]
+                last_rel = end - starts[last]
+                set_node_text(
+                    nodes[first],
+                    texts[first][:first_rel] + match.group(0),
+                )
+                for index in hit[1:]:
+                    if index == last:
+                        set_node_text(nodes[index], texts[index][last_rel:])
+                    else:
+                        set_node_text(nodes[index], "")
+                changed = True
+        if changed:
+            entries[part] = _serialize_document(root, declarations)
+            changed_any = True
+    if changed_any:
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
+            for name in order:
+                target.writestr(name, entries[name])
+    return changed_any
+
+
+def apply_logo_policy(path, result, data):
+    """Hide or keep the accreditation logo image based on scope ratio.
+
+    The template is supplied by the user. Detection matches the standardized
+    logo filename (default ``logo_iso17025.png``; ``logo_iso17025*.png`` is
+    accepted) OR identical bytes to the reusable asset
+    ``assets/logo_iso17025.png`` (so a Word-inserted copy named image1.png is
+    still recognized). Override with ``logo_file`` / ``lab.logo_file``.
+    When ``result.accreditation.show_logo`` is false the matching drawing is
+    removed from document/header/footer XML parts.
+    """
+    accreditation = result.get("accreditation") or {}
+    logo_file = str(
+        accreditation.get("logo_file")
+        or data.get("logo_file")
+        or (data.get("lab") or {}).get("logo_file")
+        or "logo_iso17025.png"
+    )
+    show_logo = bool(accreditation.get("show_logo"))
+    logo_base = os.path.basename(logo_file).lower()
+    logo_stem = os.path.splitext(logo_base)[0]
+    ref_path = (
+        logo_file if os.path.isabs(logo_file)
+        else os.path.join(ROOT, "assets", os.path.basename(logo_file))
+    )
+    ref_bytes = None
+    if os.path.isfile(ref_path):
+        with open(ref_path, "rb") as handle:
+            ref_bytes = handle.read()
+    info = {
+        "logo_file": logo_base,
+        "logo_source": None,
+        "show_logo": show_logo,
+        "logo_found": False,
+        "logo_hidden": False,
+        "other_images": [],
+    }
+    with zipfile.ZipFile(path) as source:
+        order = [entry.filename for entry in source.infolist()]
+        entries = {name: source.read(name) for name in order}
+
+    parts = [
+        name for name in order
+        if re.fullmatch(r"word/(document|header\d*|footer\d*)\.xml", name)
+    ]
+    found = {}
+    other_images = set()
+    for part in parts:
+        rels_name = "word/_rels/" + os.path.basename(part) + ".rels"
+        if rels_name not in entries:
+            continue
+        rel_root = ET.fromstring(entries[rels_name])
+        ids = set()
+        for rel in rel_root:
+            target = rel.get("Target", "")
+            base = os.path.basename(target).lower()
+            rel_type = rel.get("Type", "")
+            if not rel_type.endswith("/image"):
+                continue
+            matched = None
+            if base == logo_base or (
+                base.startswith(logo_stem) and base.endswith(".png")
+            ):
+                matched = "filename"
+            elif ref_bytes is not None:
+                media_path = os.path.normpath(
+                    os.path.join(os.path.dirname(part), target.lstrip("/"))
+                ).replace("\\", "/")
+                if media_path in entries and entries[media_path] == ref_bytes:
+                    matched = "reference_asset"
+            if matched:
+                ids.add(rel.get("Id"))
+                if info["logo_source"] != "filename":
+                    info["logo_source"] = matched
+            else:
+                other_images.add(os.path.basename(target))
+        if ids:
+            found[part] = ids
+
+    info["logo_found"] = bool(found)
+    info["other_images"] = sorted(other_images)
+    if show_logo or not found:
+        return info
+
+    for part, ids in found.items():
+        raw_xml = entries[part].decode("utf-8", errors="replace")
+        declarations = re.findall(r'xmlns:([A-Za-z0-9_.]+)\s*=\s*"([^"]*)"', raw_xml)
+        for prefix, uri in declarations:
+            try:
+                ET.register_namespace(prefix, uri)
+            except ValueError:
+                pass
+        root = ET.fromstring(entries[part])
+        parent_map = {
+            child: parent for parent in root.iter() for child in parent
+        }
+        for wrapper in ("drawing", "pict"):
+            for element in list(root.iter(f"{{{W_NS}}}{wrapper}")):
+                refs = set()
+                for node in element.iter():
+                    for attr, value in node.attrib.items():
+                        if (
+                            attr.endswith("}embed")
+                            or attr.endswith("}id")
+                            or attr.endswith("}link")
+                        ):
+                            refs.add(value)
+                if refs & ids:
+                    parent = parent_map.get(element)
+                    if parent is not None:
+                        parent.remove(element)
+        entries[part] = _serialize_document(root, declarations)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
+        for name in order:
+            target.writestr(name, entries[name])
+    info["logo_hidden"] = True
+    return info
+
+
 def render_multi(args, data, result, common, sections):
     """Render one DOCX with section-prefixed tokens ``S1_``, ``S2_``, ..."""
     section_results = result.get("sections") or []
@@ -862,6 +1085,8 @@ def render_multi(args, data, result, common, sections):
     run(["close", args.out], check=False)
     shutil.copyfile(args.template, args.out)
     expanded = expand_section_blocks(args.out, len(sections))
+    logo_info = apply_logo_policy(args.out, result, data)
+    coalesce_tokens_in_docx(args.out)
 
     first_view = section_view(common, sections[0])
     values = build_values(first_view, section_results[0])
@@ -910,8 +1135,14 @@ def render_multi(args, data, result, common, sections):
         for index, section_result in enumerate(section_results, start=1)
     }, group_limits=result.get("profile_row_groups") or {})
     warnings = []
-    if not expanded and len(sections) > 1:
+    if (not logo_info["show_logo"] and not logo_info["logo_found"]
+            and logo_info["other_images"]):
         warnings.append(
+            f"Logo file {logo_info['logo_file']!r} not found in template; "
+            f"other images: {', '.join(logo_info['other_images'])}. "
+            "Logo visibility rule was not applied; standardize the logo filename."
+        )
+    if not expanded and len(sections) > 1:        warnings.append(
             "Template has no [[SECTION_BEGIN]]/[[SECTION_END]] markers; "
             "only the section blocks already in the template are filled. "
             "Wrap one block with markers to repeat it automatically."
@@ -957,6 +1188,7 @@ def render_multi(args, data, result, common, sections):
             for section in section_results
         ],
         "points": sum(len(section.get("points", [])) for section in section_results),
+        "logo": logo_info,
         "leftover_tokens": sorted(leftover),
         "warnings": warnings,
     }, indent=2))
@@ -1015,6 +1247,8 @@ def main():
     run(["close", args.out], check=False)
     shutil.copyfile(args.template, args.out)
     expanded = expand_section_blocks(args.out, 1)
+    logo_info = apply_logo_policy(args.out, result, data)
+    coalesce_tokens_in_docx(args.out)
 
     values = build_values(data, result)
     if expanded:
@@ -1032,6 +1266,13 @@ def main():
         else {"": len(points)}
     ), group_limits=result.get("profile_row_groups") or {})
     warnings = []
+    if (not logo_info["show_logo"] and not logo_info["logo_found"]
+            and logo_info["other_images"]):
+        warnings.append(
+            f"Logo file {logo_info['logo_file']!r} not found in template; "
+            f"other images: {', '.join(logo_info['other_images'])}. "
+            "Logo visibility rule was not applied; standardize the logo filename."
+        )
     has_raw_tokens = any(
         re.fullmatch(
             rf"{re.escape(prefix)}R\d+_(S\d+|U\d+|STD_RAW|UUT_RAW|RAW\d+|"
@@ -1130,6 +1371,7 @@ def main():
         "docx": os.path.abspath(args.out),
         "pdf": os.path.abspath(pdf_path) if args.pdf else None,
         "points": len(points),
+        "logo": logo_info,
         "leftover_tokens": sorted(leftover),
         "warnings": warnings,
     }, indent=2))
