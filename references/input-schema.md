@@ -246,7 +246,8 @@ A point is **in accreditation scope** when `cmc` has a range covering its
 setpoint (`in_scope: true` in result JSON). Across the whole report, the
 accreditation logo is kept only when `in_scope_points / total_points > 0.5`
 (strictly more than 50%); otherwise the logo (`logo_iso17025.png`) is removed
-from the output DOCX and no rows are marked. When the logo is shown and some
+from the compiled LaTeX document (`\includegraphics` spans for the logo are
+dropped) and no rows are marked. When the logo is shown and some
 points are out of scope, those rows get `* ` prepended to `R#_SP` /
 `S#_R#_SP` (for example `* 40`) and the scope footnote is added. Result JSON
 exposes `accreditation: {logo_file, total_points, in_scope_points,
@@ -426,30 +427,32 @@ truncates. Full token reference: `references/placeholders.md`.
 ## Multi-section report
 
 The base template holds one section. For more than one section, use a custom
-DOCX that fills section-prefixed tokens (`S1_`, `S2_`, ...):
+LaTeX `.tex` template that fills section-prefixed tokens (`S1_`, `S2_`, ...);
+DOCX templates are rejected:
 
 ```bash
 python scripts/render.py --input input.json --result result.json \
-  --template "template-multifungsi.docx" --out "Laporan_<nomet>_<YYYYMMDD>.docx" --pdf
+  --template "template-multifungsi.tex" --out "Laporan_<nomet>_<YYYYMMDD>.pdf"
 ```
 
 One block is enough. Wrap it in `[[SECTION_BEGIN]]` / `[[SECTION_END]]` and the
 renderer copies it once per section, rewriting `S1_` to `S2_`, `S3_`, and so on.
 A template may hold several marker blocks (for example certificate and raw-data
-pages); each block is repeated. Clones after section 1 start on a new page via
-`pageBreakBefore` on the block's first paragraph. Markers are removed from the
-output. Without markers, the template must contain one manual block per section;
-a missing block is reported as a leftover token. Data rows beyond a section's
-point count are trimmed automatically. See `references/placeholders.md` for
-`S1_LABEL`, `S1_R1_SP`, `S1_R1_UUT`, `S1_CONFORMITY`, and the other section
-tokens.
+pages); each block is repeated. Clones after section 1 are preceded by
+`\clearpage`, so each starts on a new page. Markers are removed from the output.
+Without markers, the template must contain one manual block per section; a
+missing block is reported as a leftover token. Data rows beyond a section's
+point count are trimmed automatically (use `[[ROWS_BEGIN]] ... [[ROWS_END]]`
+blocks to generate table rows reliably; see `references/placeholders.md`). See
+`references/placeholders.md` for `S1_LABEL`, `S1_R1_SP`, `S1_R1_UUT`,
+`S1_CONFORMITY`, and the other section tokens.
 
 To render one section with the normal unprefixed tokens, select it by id,
 label, or 1-based index:
 
 ```bash
 python scripts/render.py --input input.json --result result.json \
-  --section dcv --out "Laporan_dcv.docx" --pdf
+  --section dcv --out "Laporan_dcv.pdf"
 ```
 
 A multi-section template must not be the base template. The base template is
@@ -457,8 +460,9 @@ rejected because its fixed two-page layout only holds one section.
 
 ## Calculation sheet
 
-`scripts/calc.py` builds `Laporan_<nomet>_<YYYYMMDD>_perhitungan.pdf` (plus a
-DOCX) from the same input and result JSON:
+`scripts/calc.py` builds `Laporan_<nomet>_<YYYYMMDD>_perhitungan.pdf` (from a
+temporary internal DOCX working copy, removed after export) from the same input
+and result JSON:
 
 ```bash
 python scripts/calc.py --input input.json --result result.json \

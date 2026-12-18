@@ -17,7 +17,7 @@ profiles/<name>/
   profile.json          # required manifest
   hooks.py              # optional, listed in manifest.hooks
   components.json       # optional preset data (free-form)
-  templates/            # optional DOCX templates for presentation variants
+  templates/            # optional LaTeX templates (.tex) for presentation variants
   tests/input.*.json    # sample inputs; profile_check runs them
   notes.md              # assumptions and limitations
 ```
@@ -130,7 +130,7 @@ uses the generic four-part sheet on the profile `sections`.
 
 Core software `general` has its own release lock: `release.lock.json` at the
 skill root hashes `VERSION`, `scripts/compute.py`, `scripts/render.py`,
-`scripts/calc.py`, and `assets/base_template.docx`. After editing core files,
+`scripts/calc.py`, and `assets/base_template.tex`. After editing core files,
 run tests/review and `python scripts/release_lock.py --approver "<name>"`.
 `KALIBRASI_DEV=1` bypasses the core gate for development only.
 
@@ -174,7 +174,7 @@ keep this contract generic.
    - Add `profile_tokens` for profile-specific template placeholders.
 4. Add at least one input in `tests/` and document expected values in
    `notes.md` (hand calculation for at least one point).
-5. Add templates under `templates/` if presentation differs. Use
+5. Add templates under `templates/` (`.tex`) if presentation differs. Use
    `profile_tokens` plus normal core tokens. Document exact row counts.
 6. Run `python scripts/profile_check.py <name>` until OK.
 7. A human reviews the formulas, components, tokens, and sample output; then

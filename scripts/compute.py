@@ -1277,7 +1277,7 @@ CORE_RUNTIME_FILES = (
     "scripts/render.py",
     "scripts/calc.py",
     "scripts/preflight.py",
-    "assets/base_template.docx",
+    "assets/base_template.tex",
     "assets/logo_iso17025.png",
 )
 

@@ -1,6 +1,6 @@
 # calibration_report_skill
 
-An **AI agent skill** (OpenCode-compatible skill folder, identified by `SKILL.md`) for producing calibration reports — certificate DOCX/PDF plus calculation/traceability sheets — from instrument data, standard certificate data, readings, user-supplied uncertainty components, environmental conditions, and a report template.
+An **AI agent skill** (OpenCode-compatible skill folder, identified by `SKILL.md`) for producing calibration reports — certificate PDF plus a calculation/traceability PDF — from instrument data, standard certificate data, readings, user-supplied uncertainty components, environmental conditions, and a report template.
 
 This repository is not just a standalone Python calculator. It is meant to be loaded as a **skill for an AI agent**:
 
@@ -21,8 +21,8 @@ In short:
 1. **The AI agent only sorts and organizes data**: reads the user's data / standard database, maps units, roles (standard vs environment), uncertainty components, sections, profile, and template into an input JSON. No manual calculation.
 2. **`compute.py` performs all calculations**: standard corrections (linear interpolation or nearest point), unit conversion, deviation/correction, GUM uncertainty, CMC, conformity, and environment budgets. Output: `result.json`. If `ok=false`, the agent shows `blockers` and stops.
 3. **`preflight.py` checks the template before rendering**: if any placeholder is unknown or resolves to `-`/`N/A` because input info is missing, the agent stops and asks the user first (not after rendering).
-4. **`render.py`** fills the template placeholders, clones multi-section blocks, trims unused rows, and exports DOCX + PDF. **`calc.py`** builds the calculation evidence sheet (DOCX + PDF), using a profile `calc` hook when present.
-5. **The AI agent performs QA**: checks leftover tokens, schema validation, `view issues`/text, page/tables, and compares sample rows against `result.json` (not recomputing by hand), then reports file paths. Screenshots are conditional—only for new/changed layouts, flagged issues, or specific suspect pages—not every page by default. Placeholder reading/preflight uses Python zip/XML directly, not an officecli subprocess.
+4. **`render.py`** fills a LaTeX `.tex` template's placeholders, clones multi-section and row blocks, trims unused rows, and compiles the certificate PDF with Tectonic. **`calc.py`** builds the calculation evidence PDF from a temporary DOCX working copy, using a profile `calc` hook when present; that temporary DOCX is deleted after export. Only PDFs are delivered.
+5. **The AI agent performs QA on the PDFs**: checks leftover tokens and render warnings, `pdfinfo`/`pdftotext` page and content, `pdffonts` embedding, and compares sample rows against `result.json` (not recomputing by hand), then reports the PDF paths. Page rendering with `pdftoppm` is conditional—only for new/changed layouts, flagged issues, or specific suspect pages—not every page by default. Placeholder reading/preflight reads the `.tex` file directly; it does not call officecli.
 
 Profiles such as `time` are also Python code (`profiles/time/hooks.py`), called by `compute.py` / `calc.py`. An AI agent may draft a new profile **during development only**; before it is used to issue reports, the profile must pass `profile_check.py`, be reviewed and locked by a human, and carry a lock file (see **Profile lifecycle & ISO/IEC 17025**). All calculations are still executed by the scripts.
 
@@ -39,7 +39,7 @@ The calculation sheet footer carries a version stamp: skill version (`VERSION`),
 - **Multi-section**: one report for several functions/ranges; each section has its own unit, standards, components, CMC, tolerance, conformity, resolution, and result mode.
 - **Flexible readings**: independent reading counts for UUT and standard at each point.
 - **Complete placeholders**: scalar, row, explicit raw (`S#`, `U#`), joined raw (`STD_RAW`, `UUT_RAW`), generic `RAW*`, `% error` / `% result`, environment, and additional reference.
-- **Multi-section templates**: `[[SECTION_BEGIN]] ... [[SECTION_END]]` blocks are cloned per section; clones after the first start on a new page.
+- **Multi-section templates**: `[[SECTION_BEGIN]] ... [[SECTION_END]]` blocks are cloned per section; clones after the first are preceded by `\clearpage`.
 - **Automatic row trimming**: result/point rows (`R#`) and profile row groups (`SEC_`, `MIN_`, `HOUR_`, ...) beyond the data count are removed automatically.
 - **Accreditation logo scope rule**: points in CMC/accredited scope are counted across the whole report; the reusable logo asset is `assets/logo_iso17025.png`. The logo in a user-supplied template is detected by standardized filename (`logo_iso17025*.png`) or identical image bytes, and kept only when in-scope points are strictly >50% (otherwise removed). When kept, out-of-scope setpoint rows get `* ` prefix (e.g. `* 40`) and the scope footnote when the template uses `FOOTNOTE`/`SCOPE_NOTE`. Templates are never rewritten for this; they remain user input.
 - **Profile layer**: `general` is the core; other profiles add defaults, validation/computation hooks, profile-specific tokens, a token registry, templates, and optional calculation sheets via the contract in `references/profile-contract.md`.
@@ -57,7 +57,7 @@ The calculation sheet footer carries a version stamp: skill version (`VERSION`),
 - Flexible reading counts on the UUT and standard sides; raw readings can be shown explicitly, joined, or through generic `RAW*` tokens.
 - Separate temperature/humidity environment budget with raw, mean, and `U`.
 - `% error` / `% result` tokens against the corrected standard, setpoint, or UUT reading.
-- Single-section (base or custom template) and multi-section reports with marker blocks, automatic row trimming, and DOCX/PDF output; calculation evidence sheet with no PASS/FAIL conclusions.
+- Single-section (base or custom template) and multi-section reports with marker blocks, automatic row trimming, and PDF output; calculation evidence sheet with no PASS/FAIL conclusions.
 - Strict hard rules: no extrapolation, expired standard certificates block the report, user-supplied uncertainty components only, environment budget kept separate, conformity optional, multi-section reports are all-or-nothing.
 
 If a calibration needs a different raw input shape, a special calculation model, or a different presentation, that is when a profile is useful.
@@ -86,9 +86,9 @@ The checker verifies the manifest, `result_schema_version`, hook functions, toke
 
 ## Core release lock (general)
 
-`general` is the built-in core, but it is still controlled software. `release.lock.json` at the skill root records the approved release: `VERSION` and SHA-256 hashes of core runtime files (`scripts/compute.py`, `scripts/render.py`, `scripts/calc.py`, `assets/base_template.docx`).
+`general` is the built-in core, but it is still controlled software. `release.lock.json` at the skill root records the approved release: `VERSION` and SHA-256 hashes of core runtime files (`scripts/compute.py`, `scripts/render.py`, `scripts/calc.py`, `scripts/preflight.py`, `assets/base_template.tex`, `assets/logo_iso17025.png`).
 
-- `compute.py`, `render.py`, and `calc.py` verify `release.lock.json` before running and refuse an unlocked release or changed core files.
+- `compute.py`, `render.py`, `preflight.py`, and `calc.py` verify `release.lock.json` before running and refuse an unlocked release or changed core files.
 - After editing core files, run tests/review, bump `VERSION`, then lock:
   `python scripts/release_lock.py --approver "<human name>"`.
 - Development only: set `KALIBRASI_DEV=1` to bypass the core release gate while testing. Do not use it to issue reports.
@@ -132,15 +132,26 @@ If you need a calibration that `general` does not cover, you can ask another AI 
 ## Requirements
 
 1. **Python 3.8+** (standard library only, no `pip install`).
-2. **officecli CLI** for DOCX editing/reading. Scripts resolve:
+2. **Tectonic LaTeX engine** for `render.py`. Scripts resolve:
+   1. environment variable `TECTONIC`,
+   2. `tectonic` on `PATH`,
+   3. `~/.local/bin/tectonic`.
+   Tested with Tectonic 0.17.0. The first compile downloads and caches the
+   default TeX bundle, so it needs internet access once unless already cached.
+   If Tectonic is missing or compilation fails, `render.py` exits and no
+   certificate PDF is delivered.
+3. **officecli CLI** for the internal calculation-sheet DOCX used by `calc.py`.
+   Scripts resolve:
    1. environment variable `OFFICECLI`,
    2. `officecli` / `officecli.exe` on `PATH`,
    3. legacy Windows path `C:\Users\MUGHN\.config\opencode\bin\officecli.exe`.
-3. **PDF export** uses:
+4. **PDF export for the calculation sheet** uses:
    - Windows: Microsoft Word + PowerShell COM (`Word.Application`), then
    - fallback: LibreOffice headless (`soffice` / `libreoffice`).
-   Without either, the DOCX is still produced and the script exits with a clear message.
-4. **Standards database (optional)**: the agent workflow can read `supabase-lab` / Recall System. The Python scripts do not access the database; if it is unavailable, ask the user to supply standard data manually.
+   Without either, `calc.py` exits with a clear message and no calculation PDF
+   is delivered; the certificate PDF does not use Word or LibreOffice.
+   PDF QA uses poppler utilities (`pdfinfo`, `pdftotext`, `pdffonts`, `pdfimages`, `pdftoppm`).
+5. **Standards database (optional)**: the agent workflow can read `supabase-lab` / Recall System. The Python scripts do not access the database; if it is unavailable, ask the user to supply standard data manually.
 
 ## Installation
 
@@ -154,6 +165,12 @@ Or clone this repo:
 
 ```bash
 git clone https://github.com/mugh/calibration_report_skill.git calibration_report_skill
+```
+
+Install Tectonic and verify it is available:
+
+```bash
+tectonic --version
 ```
 
 Set the officecli path if it is not on `PATH`:
@@ -190,7 +207,7 @@ Before rendering, check that the template's placeholders can all be filled:
 
 ```bash
 python scripts/preflight.py --input input.json --result result.json \
-  --template "path/template.docx"
+  --template "path/template.tex"
 ```
 
 Omit `--template` to check the base template, and add `--section <id>` when rendering one section.
@@ -206,18 +223,22 @@ Base template:
 
 ```bash
 python scripts/render.py --input input.json --result result.json \
-  --out "Laporan_<nomet>_<YYYYMMDD>.docx" --pdf
+  --out "Laporan_<nomet>_<YYYYMMDD>.pdf"
 ```
 
 Custom template:
 
 ```bash
 python scripts/render.py --input input.json --result result.json \
-  --template "path/template.docx" \
-  --out "Laporan_<nomet>_<YYYYMMDD>.docx" --pdf
+  --template "path/template.tex" \
+  --out "Laporan_<nomet>_<YYYYMMDD>.pdf"
 ```
 
-Multi-section templates use marker blocks:
+`--out` is the certificate PDF and must end in `.pdf`. Tectonic compiles the
+filled `.tex` directly; no DOCX template or working copy is used for the
+certificate. Only the PDF is delivered.
+
+Multi-section templates use marker blocks (the base template holds one section; use a custom `.tex` for more):
 
 ```text
 [[SECTION_BEGIN]]
@@ -256,14 +277,37 @@ Reference implementation: `profiles/time/` (notes in `profiles/time/notes.md`).
 
 ## Building templates and using placeholders
 
-A template is a normal DOCX. Put `{{TOKEN}}` placeholders in body paragraphs or table cells; the renderer replaces them with values from `result.json`. The full token list is in `references/placeholders.md`.
+A certificate template is a complete LaTeX `.tex` document with its preamble
+and `\begin{document}...\end{document}` body. Put `{{TOKEN}}` placeholders in
+body text or table cells; `render.py` fills them from `result.json` and compiles
+the result with Tectonic. The full token list is in
+`references/placeholders.md`. DOCX, PDF, or image templates are rejected; ask
+the user for a `.tex` file. Rendered values are LaTeX-escaped by `render.py`, so
+the template only needs normal LaTeX escaping for its own static text.
 
-Placeholders are optional: there is no mandatory token gate. A template with only the tokens it needs works; fields not present in the template simply stay absent. Unknown tokens are left as-is in the output and reported in `leftover_tokens`/`warnings`, so remove or fix them.
+Placeholders are optional: there is no mandatory token gate. A template with
+only the tokens it needs works; fields not present in the template simply stay
+absent. Unknown tokens are left in the PDF as literal text and reported in
+`leftover_tokens`/`warnings`, so remove or fix them. LaTeX comments (`%` to the
+end of the line) are stripped before placeholders are parsed; escape a literal
+percent sign as `\%` and do not put a placeholder you need inside a comment.
+LaTeX-escaped forms like `\{\{TOKEN\}\}`, `[[SECTION\_BEGIN]]`, and hidden
+marker groups (`{\tiny[[SECTION_BEGIN]]` ... `}\\`) are accepted.
 
 ### Creating a single-section template
 
-1. Create a DOCX (Word, LibreOffice, or Google Docs export) with your layout: header info table, result table, signature, footer, etc.
-2. Type placeholders directly in cells, for example:
+1. Start from a normal LaTeX document using standard packages from Tectonic's
+   default bundle, for example:
+   ```latex
+   \documentclass[10pt]{article}
+   \usepackage[a4paper,margin=1.8cm]{geometry}
+   \usepackage[T1]{fontenc}
+   \usepackage{lmodern}
+   \begin{document}
+   ...
+   \end{document}
+   ```
+2. Type placeholders directly in the body or cells, for example:
 
    ```text
    Instrument: {{NAMA}}        Nomet: {{NOMET}}
@@ -279,17 +323,19 @@ Placeholders are optional: there is no mandatory token gate. A template with onl
    {{R2_SP}} | {{R2_UUT}} | {{R2_STD}} | {{R2_RES}} | {{R2_UNC}}
    ```
 
-3. Keep each `{{TOKEN}}` inside one Word run (type it in one go; avoid editing the middle of a token). Split tokens can be missed by the DOCX find/replace and then show up as leftover tokens.
+3. Keep each `{{TOKEN}}` as plain text in the body. A row block
+   (`[[ROWS_BEGIN]] ... [[ROWS_END]]`) is the most reliable way to generate
+   table rows from `R1` placeholders; see `references/placeholders.md`.
 4. Render:
 
    ```bash
    python scripts/render.py --input input.json --result result.json \
-     --template "my-template.docx" --out "Laporan.docx" --pdf
+     --template "my-template.tex" --out "Laporan.pdf"
    ```
 
 5. Check the JSON output: `leftover_tokens` should be empty, and `warnings` should not report truncated raw readings or missing rows.
 
-Rows are auto-trimmed: a table row whose `R#` tokens all point past the number of points is removed, so a 10-row table works for 2, 3, or 10 points. If the template has fewer row placeholders than points, the renderer warns and the extra points are not shown; add rows or use the base template (up to 10 points).
+Rows are auto-trimmed: a table row whose `R#` tokens all point past the number of points is removed, so a 10-row table works for 2, 3, or 10 points. Put each fixed table row on its own source line for reliable trimming, or use a `[[ROWS_BEGIN]] ... [[ROWS_END]]` block. If the template has fewer row placeholders than points, the renderer warns and the extra points are not shown; add rows or use the base template (up to 10 points).
 
 ### Placeholder categories
 
@@ -305,7 +351,7 @@ Rows are auto-trimmed: a table row whose `R#` tokens all point past the number o
 
 ### Multi-section templates
 
-Wrap a block in `[[SECTION_BEGIN]]` / `[[SECTION_END]]` markers (each on its own body-level paragraph). Write the block with `S1_` tokens only; the renderer clones it once per section, rewrites the prefix to `S2_`, `S3_`, etc., removes markers, and starts clones after the first on a new page.
+Wrap a block in `[[SECTION_BEGIN]]` / `[[SECTION_END]]` markers (each on its own line, outside LaTeX comments). Write the block with `S1_` tokens only; the renderer clones it once per section, rewrites the prefix to `S2_`, `S3_`, etc., removes markers, and inserts `\clearpage` before each clone after the first.
 
 ```text
 [[SECTION_BEGIN]]
@@ -315,7 +361,7 @@ Wrap a block in `[[SECTION_BEGIN]]` / `[[SECTION_END]]` markers (each on its own
 [[SECTION_END]]
 ```
 
-A template can contain several marker blocks (for example one for certificate results, one for raw data); each block is repeated per section. Section-specific tables use `S1_R#` tokens and are auto-trimmed per section; section and environment/tolerance tokens use `S1_` prefix too. The base template supports one section only; multi-section requires a custom DOCX.
+A template can contain several marker blocks (for example one for certificate results, one for raw data); each block is repeated per section. Section-specific tables use `S1_R#` tokens and are auto-trimmed per section; section and environment/tolerance tokens use `S1_` prefix too. The base template supports one section only; multi-section requires a custom LaTeX `.tex` template. A `[[ROWS_BEGIN]] ... [[ROWS_END]]` block can repeat a table row per point (or use `[[ROWS_BEGIN:GROUP]]` for profile row groups); see `references/placeholders.md`.
 
 ### Profile placeholders
 
@@ -353,7 +399,7 @@ When adding a profile, document every token in the manifest `tokens` registry, w
 ├── VERSION
 ├── release.lock.json
 ├── assets/
-│   ├── base_template.docx
+│   ├── base_template.tex
 │   └── logo_iso17025.png
 ├── docs/
 │   ├── workflow.drawio
@@ -370,7 +416,6 @@ When adding a profile, document every token in the manifest `tokens` registry, w
 │   ├── render.py
 │   ├── calc.py
 │   ├── preflight.py
-│   ├── make_base.py
 │   ├── profile_check.py
 │   ├── profile_lock.py
 │   └── release_lock.py
@@ -390,7 +435,7 @@ When adding a profile, document every token in the manifest `tokens` registry, w
 - Report `U` with 2 significant figures.
 - The environment budget is separate from calibration `u_c`.
 - Conformity is optional.
-- A custom template must be DOCX; the base template supports one section only.
+- A custom template must be a complete LaTeX `.tex` file; DOCX, PDF, and image templates are rejected. The base template supports one section only.
 - A multi-section report is all-or-nothing: one blocked section blocks the whole report.
 - Profiles cannot bypass core hard rules.
 

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Early template placeholder gate.
 
-Run after compute.py and before render.py/calc.py. Checks the user's DOCX
-template against the values that would be filled. If a placeholder is unknown
-or resolves to '-' / 'N/A' because required information is missing, print the
-missing list and exit 2 so the agent can ask the user first instead of
-discovering leftover tokens at the end.
+Run after compute.py and before render.py/calc.py. Checks the user's LaTeX
+``.tex`` template against the values that would be filled. If a placeholder is
+unknown or resolves to '-' / 'N/A' because required information is missing,
+print the missing list and exit 2 so the agent can ask the user first instead
+of discovering leftover tokens at the end.
 
 Usage:
     python preflight.py --input input.json --result result.json \
-        --template template.docx [--section id]
+        --template template.tex [--section id]
 """
 
 import argparse
@@ -83,7 +83,7 @@ SKIP_MISSING_PATTERNS = (
 )
 
 
-def build_values_for_template(data, result, section=None):
+def build_values_for_template(data, result, section=None, tokens=()):
     """Return (values, row_limits, group_limits, multiple_sections)."""
     common, sections = normalize_sections(data)
     section_results = result.get("sections") or []
@@ -95,6 +95,11 @@ def build_values_for_template(data, result, section=None):
             section_view(common, sec), section_results[index - 1]
         )
         limits = {"": len(section_results[index - 1].get("points", []))}
+        if any(re.match(r"S1_", token) for token in tokens):
+            values.update(render.build_section_values(
+                section_view(common, sec), section_results[index - 1], 1
+            ))
+            limits["S1_"] = len(section_results[index - 1].get("points", []))
         group_limits = result.get("profile_row_groups") or {}
         return values, limits, group_limits, False
 
@@ -145,6 +150,9 @@ def build_values_for_template(data, result, section=None):
         return values, limits, group_limits, True
     values = render.build_values(data, result)
     limits = {"": len(result.get("points", []))}
+    if any(re.match(r"S1_", token) for token in tokens):
+        values.update(render.build_section_values(data, result, 1))
+        limits["S1_"] = len(result.get("points", []))
     return values, limits, result.get("profile_row_groups") or {}, False
 
 
@@ -189,9 +197,12 @@ def hint_for(token):
 
 def check_template(data, result, template, section=None):
     template = os.path.abspath(template)
-    tokens = sorted(render.doc_tokens(template))
+    source = render.load_template(template)
+    section_count = 1 if section else len(normalize_sections(data)[1])
+    expanded_source, _ = render.expand_sections_tex(source, section_count)
+    tokens = sorted(set(render.TOKEN_RE.findall(expanded_source)))
     values, limits, group_limits, multiple = build_values_for_template(
-        data, result, section
+        data, result, section, tokens
     )
     missing = []
     warnings = []
@@ -201,7 +212,8 @@ def check_template(data, result, template, section=None):
             "issue": "template_capability",
             "hint": (
                 "The base template supports one section only. Provide a custom "
-                "multi-section DOCX template with [[SECTION_BEGIN]] blocks."
+                "multi-section LaTeX template (.tex) with [[SECTION_BEGIN]] "
+                "blocks."
             ),
         })
         return {

@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Fill the calibration report DOCX from compute.py output.
+"""Fill a LaTeX calibration template and compile the certificate PDF.
 
-All DOCX mutations go through officecli. PDF export uses Word COM
-(Windows) so the PDF matches the DOCX exactly.
+The template is a complete LaTeX ``.tex`` file with ``{{TOKEN}}``
+placeholders. ``[[SECTION_BEGIN]] ... [[SECTION_END]]`` blocks repeat per
+report section; ``[[ROWS_BEGIN]] ... [[ROWS_END]]`` blocks (or
+``[[ROWS_BEGIN:GROUP]]``) repeat per data row. Values are LaTeX-escaped and
+compiled with Tectonic. Only the PDF is delivered.
 
 Usage:
     python render.py --input input.json --result result.json \
-        --out Laporan_919974.docx [--template path.docx] [--pdf]
+        --out Laporan_919974.pdf [--template path.tex]
 """
 
 import argparse
-import copy
+import atexit
 import json
 import math
 import os
@@ -19,9 +22,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
-import xml.etree.ElementTree as ET
-import zipfile
 from datetime import date
 from pathlib import Path
 
@@ -29,7 +29,7 @@ from compute import normalize_sections, require_release_lock, section_view
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-BASE = os.path.join(ROOT, "assets", "base_template.docx")
+BASE = os.path.join(ROOT, "assets", "base_template.tex")
 OFFICECLI = os.environ.get("OFFICECLI") or (
     shutil.which("officecli")
     or shutil.which("officecli.exe")
@@ -42,12 +42,21 @@ OFFICECLI = os.environ.get("OFFICECLI") or (
 
 MAX_ROWS = 10
 MAX_RAW_SLOTS = 10
+TECTONIC_TIMEOUT = 900
 
-W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 SECTION_BEGIN = "[[SECTION_BEGIN]]"
 SECTION_END = "[[SECTION_END]]"
-
-ET.register_namespace("w", W_NS)
+TOKEN_RE = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
+SECTION_BLOCK_RE = re.compile(
+    r"\[\[SECTION_BEGIN\]\](.*?)\[\[SECTION_END\]\]", re.S
+)
+ROWS_BLOCK_RE = re.compile(
+    r"\[\[ROWS_BEGIN(?::([A-Za-z0-9_]+))?\]\](.*?)\[\[ROWS_END\]\]",
+    re.S,
+)
+INCLUDE_RE = re.compile(
+    r"\\includegraphics\s*(?:\[[^\]]*\])?\s*\{([^{}]+)\}"
+)
 
 
 # ---------------------------------------------------------------- format
@@ -189,10 +198,10 @@ def instrument_text(standards, roles=None):
             f" - Due date : {fmt_date(std.get('due'))}"
             f" - traceable through : {std.get('traceable') or '-'}"
         )
-    return "  |  ".join(parts) if parts else "N/A"
-
+    return "\n".join(parts) if parts else "N/A"
 
 # ---------------------------------------------------------------- officecli
+# Used by calc.py for the internal calculation sheet DOCX/PDF pipeline.
 
 def run(args, check=True):
     if not (os.path.isfile(OFFICECLI) or shutil.which(OFFICECLI)):
@@ -215,25 +224,80 @@ def run(args, check=True):
     return result
 
 
-def doc_tokens(path):
-    """Read {{TOKEN}} placeholders directly from the DOCX package.
+def strip_latex_comments(text):
+    """Drop unescaped ``%`` comments (including the newline they consume)."""
+    out = []
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char == "\\":
+            out.append(char)
+            if index + 1 < length:
+                out.append(text[index + 1])
+                index += 2
+            else:
+                index += 1
+            continue
+        if char == "%":
+            while index < length and text[index] != "\n":
+                index += 1
+            if index < length:
+                index += 1
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
 
-    Uses Python zip/XML instead of an officecli subprocess. Text runs in each
-    paragraph are joined, so tokens split across Word runs are still detected.
+
+ESCAPED_TOKEN_RE = re.compile(r"\\\{\\\{([^{}\n]+?)\\\}\\\}")
+RAW_TOKEN_RE = re.compile(r"\{\{([^{}\n]+?)\}\}")
+BRACKET_MARKER_RE = re.compile(r"\[\[([^\[\]\n]*)\]\]")
+WRAPPED_MARKER_RE = re.compile(
+    r"\{\\[A-Za-z]+\s*(\[\[(?:SECTION_BEGIN|SECTION_END|"
+    r"ROWS_BEGIN(?::[A-Za-z0-9_]+)?|ROWS_END)\]\])\s*\}\s*(?:\\\\)?"
+)
+
+
+def normalize_template_syntax(text):
+    """Accept LaTeX-escaped placeholders and wrapped marker lines.
+
+    Editors/exporters sometimes escape ``{{TOKEN}}`` as
+    ``\\{\\{TOKEN\\}\\}``, write marker underscores as ``\\_``, or wrap a
+    marker in a hidden text group such as ``{\\tiny[[SECTION_BEGIN]]\\n}\\\\``.
+    Normalize only those forms so the rest of the LaTeX source stays
+    untouched.
     """
+    def fix_token(match):
+        return "{{" + match.group(1).replace("\\_", "_") + "}}"
+
+    def fix_brackets(match):
+        return "[[" + match.group(1).replace("\\_", "_") + "]]"
+
+    text = ESCAPED_TOKEN_RE.sub(fix_token, text)
+    text = RAW_TOKEN_RE.sub(fix_token, text)
+    text = BRACKET_MARKER_RE.sub(fix_brackets, text)
+    return WRAPPED_MARKER_RE.sub(lambda match: match.group(1) + "\n", text)
+
+
+def load_template(path):
+    """Read, strip comments, and normalize a LaTeX ``.tex`` template."""
+    if not str(path).lower().endswith(".tex"):
+        raise SystemExit(
+            "Template must be a LaTeX .tex file; DOCX templates are no "
+            f"longer supported: {path}"
+        )
     try:
-        with zipfile.ZipFile(path) as source:
-            raw = source.read("word/document.xml")
-    except (zipfile.BadZipFile, KeyError, OSError) as exc:
-        raise SystemExit(f"Could not read DOCX template {path}: {exc}")
-    try:
-        root = ET.fromstring(raw)
-    except ET.ParseError as exc:
-        raise SystemExit(f"Could not parse DOCX XML {path}: {exc}")
-    text = "".join(
-        node.text or "" for node in root.iter(f"{{{W_NS}}}t")
-    )
-    return set(re.findall(r"\{\{([A-Z0-9_]+)\}\}", text))
+        with open(path, encoding="utf-8-sig") as handle:
+            source = handle.read()
+    except OSError as exc:
+        raise SystemExit(f"Could not read LaTeX template {path}: {exc}")
+    return normalize_template_syntax(strip_latex_comments(source))
+
+
+def doc_tokens(path):
+    """Read ``{{TOKEN}}`` placeholders from a LaTeX ``.tex`` template."""
+    return set(TOKEN_RE.findall(load_template(path)))
 
 
 # ---------------------------------------------------------------- values
@@ -462,89 +526,410 @@ def find_section(sections, section_id):
         + ", ".join(str(section.get("id")) for section in sections)
     )
 
+# ---------------------------------------------------------------- LaTeX
 
-# ---------------------------------------------------------------- fill
+TEX_ESCAPES = {
+    "\\": r"\textbackslash{}",
+    "{": r"\{",
+    "}": r"\}",
+    "$": r"\$",
+    "&": r"\&",
+    "#": r"\#",
+    "%": r"\%",
+    "_": r"\_",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+    "\u00b0": r"\ensuremath{^\circ}",
+    "\u00b1": r"\ensuremath{\pm}",
+    "\u00b5": r"\ensuremath{\mu}",
+    "\u03bc": r"\ensuremath{\mu}",
+    "\u00d7": r"\ensuremath{\times}",
+    "\u2264": r"\ensuremath{\le}",
+    "\u2265": r"\ensuremath{\ge}",
+    "\u2212": r"\ensuremath{-}",
+    "\u00b2": r"\ensuremath{^2}",
+    "\u00b3": r"\ensuremath{^3}",
+    "\u03a9": r"\ensuremath{\Omega}",
+    "\u2126": r"\ensuremath{\Omega}",
+    "\u0394": r"\ensuremath{\Delta}",
+    "\u03b8": r"\ensuremath{\theta}",
+    "\u2013": "--",
+    "\u2014": "---",
+    "\u2018": "`",
+    "\u2019": "'",
+    "\u201c": "``",
+    "\u201d": "''",
+    "\u2026": r"\ldots{}",
+    "\u00a0": "~",
+    "\u2009": r"\,",
+    "\n": r"\\",
+}
 
-TOKEN_ROW_RE = re.compile(r"\{\{(?:S(\d+)_)?R(\d+)_[A-Z0-9_]+\}\}")
+
+def escape_latex(value):
+    if value is None:
+        return ""
+    return "".join(TEX_ESCAPES.get(char, char) for char in str(value))
 
 
-def build_trim_commands(path, limits, group_limits=None):
-    """Remove data rows whose point index is beyond the section point count.
+def expand_sections_tex(text, count):
+    """Clone ``[[SECTION_BEGIN]]`` blocks ``count`` times with S#_ prefixes."""
+    if SECTION_BEGIN not in text and SECTION_END not in text:
+        return text, False
+    blocks = list(SECTION_BLOCK_RE.finditer(text))
+    if not blocks:
+        raise SystemExit("Section markers are incomplete or out of order.")
+    if (
+        text.count(SECTION_BEGIN) != len(blocks)
+        or text.count(SECTION_END) != len(blocks)
+    ):
+        raise SystemExit(
+            "Section markers are incomplete. Every [[SECTION_BEGIN]] needs a "
+            "matching [[SECTION_END]]."
+        )
+    if not blocks[0].group(1).strip():
+        raise SystemExit("A block between section markers is empty.")
 
-    ``limits`` maps a token prefix (``""`` or ``"S1_"``) to its point count.
-    ``group_limits`` maps a profile row-group prefix (for example ``"SEC_"``)
-    to its row count. Only rows that carry row tokens are considered; a row is
-    removed when every token on it points past its limit.
+    def prefix_bare_row_tokens(piece, number):
+        return re.sub(
+            r"\{\{(R\d+_[A-Z0-9_]+\}\})",
+            lambda match: "{{S" + str(number) + "_" + match.group(1),
+            piece,
+        )
+
+    def replace(match):
+        block = match.group(1)
+        if block.startswith("\n"):
+            block = block[1:]
+        if block.endswith("\n"):
+            block = block[:-1]
+        pieces = []
+        for number in range(1, count + 1):
+            piece = block if number == 1 else block.replace("S1_", f"S{number}_")
+            pieces.append(prefix_bare_row_tokens(piece, number))
+        return "\n\\clearpage\n".join(pieces)
+
+    expanded = SECTION_BLOCK_RE.sub(replace, text)
+    if SECTION_BEGIN in expanded or SECTION_END in expanded:
+        raise SystemExit("Section markers are incomplete or out of order.")
+    return expanded, True
+
+
+def expand_rows_tex(text, limits, group_limits):
+    """Expand ``[[ROWS_BEGIN]]`` blocks using R1_ or GROUP1_ tokens."""
+    if "[[ROWS_BEGIN" not in text and "[[ROWS_END]]" not in text:
+        return text
+    if text.count("[[ROWS_BEGIN") != len(list(ROWS_BLOCK_RE.finditer(text))):
+        raise SystemExit("Row markers are incomplete or out of order.")
+
+    def replace(match):
+        group = match.group(1) or "R"
+        block = match.group(2)
+        if block.startswith("\n"):
+            block = block[1:]
+        if block.endswith("\n"):
+            block = block[:-1]
+        token_re = re.compile(
+            rf"(?P<prefix>S\d+_)?(?P<group>{re.escape(group)})1"
+            r"(?P<rest>_[A-Z0-9_]+)"
+        )
+        hit = token_re.search(block)
+        if not hit:
+            raise SystemExit(
+                f"Row block [[ROWS_BEGIN:{group}]] must contain a "
+                f"{{{{{group}1_...}}}} placeholder."
+            )
+        prefix = hit.group("prefix") or ""
+        if group == "R":
+            count = limits.get(prefix)
+            if count is None:
+                count = limits.get("", 0)
+        else:
+            count = (group_limits or {}).get(group + "_")
+            if count is None and group.endswith("_"):
+                count = (group_limits or {}).get(group)
+            if count is None:
+                raise SystemExit(
+                    f"Row block [[ROWS_BEGIN:{group}]] has no row count in "
+                    "result.profile_row_groups."
+                )
+        count = int(count)
+        if count <= 0:
+            return ""
+        old = f"{prefix}{group}1_"
+        pieces = []
+        for index in range(1, count + 1):
+            pieces.append(
+                block
+                if index == 1
+                else block.replace(old, f"{prefix}{group}{index}_")
+            )
+        return "\n".join(pieces)
+
+    expanded = ROWS_BLOCK_RE.sub(replace, text)
+    if "[[ROWS_BEGIN" in expanded or "[[ROWS_END]]" in expanded:
+        raise SystemExit("Row markers are incomplete or out of order.")
+    return expanded
+
+
+def trim_latex_rows(text, limits, group_limits=None):
+    """Remove a line whose row placeholders all point past their limits.
+
+    Row blocks are expanded before this runs. Fixed LaTeX table rows still
+    auto-trim like the old DOCX rows: a line is dropped only when it carries
+    at least one R# or group placeholder and every such placeholder is
+    beyond its point/group count. Put each table row on its own source line
+    (or use a [[ROWS_BEGIN]] block) for reliable trimming.
     """
     if not limits and not group_limits:
-        return []
+        return text
     group_limits = group_limits or {}
-    with zipfile.ZipFile(path) as source:
-        root = ET.fromstring(source.read("word/document.xml"))
-    body = root.find(f"{{{W_NS}}}body")
-    removals = {}
-    table_index = 0
-    for child in list(body):
-        if child.tag != f"{{{W_NS}}}tbl":
+    kept = []
+    for line in text.splitlines(keepends=True):
+        checks = []
+        for token in TOKEN_RE.findall(line):
+            match = re.fullmatch(r"(?:S(\d+)_)?R(\d+)_[A-Z0-9_]+", token)
+            if match:
+                prefix = f"S{match.group(1)}_" if match.group(1) else ""
+                checks.append((limits.get(prefix), int(match.group(2))))
+            for prefix, limit in group_limits.items():
+                group_match = re.fullmatch(
+                    re.escape(prefix) + r"(\d+)_[A-Z0-9_]+", token
+                )
+                if group_match:
+                    checks.append((limit, int(group_match.group(1))))
+        if checks and all(
+            limit is not None and number > limit for limit, number in checks
+        ):
             continue
-        table_index += 1
-        for row_number, row in enumerate(child.findall(f"{{{W_NS}}}tr"), start=1):
-            row_text = _element_text(row)
-            checks = []
-            for section, point in TOKEN_ROW_RE.findall(row_text):
-                prefix = f"S{section}_" if section else ""
-                checks.append((limits.get(prefix), int(point)))
-            for token in re.findall(r"\{\{([^{}]+)\}\}", row_text):
-                for prefix, limit in group_limits.items():
-                    match = re.fullmatch(
-                        rf"{re.escape(prefix)}(\d+)_[A-Z0-9_]+", token
-                    )
-                    if match:
-                        checks.append((limit, int(match.group(1))))
-            if not checks:
-                continue
-            removable = all(
-                limit is not None and number > limit
-                for limit, number in checks
-            )
-            if removable:
-                removals.setdefault(table_index, []).append(row_number)
-    commands = []
-    for table in sorted(removals):
-        for row_number in sorted(removals[table], reverse=True):
-            commands.append({
-                "command": "remove",
-                "path": f"/body/tbl[{table}]/tr[{row_number}]",
-            })
-    return commands
+        kept.append(line)
+    return "".join(kept)
 
 
-def fill(path, values, limits=None, group_limits=None):
-    tokens = doc_tokens(path)
-    commands = build_trim_commands(path, limits, group_limits)
-    for token in sorted(tokens):
+def fill_tokens(text, values):
+    def replace(match):
+        token = match.group(1)
         if token in values:
-            commands.append({
-                "command": "set", "path": "/",
-                "props": {"find": "{{" + token + "}}",
-                          "replace": str(values[token])},
-            })
+            return escape_latex(values[token])
+        return match.group(0)
 
-    if commands:
-        handle, batch_path = tempfile.mkstemp(suffix=".json")
-        os.close(handle)
+    return TOKEN_RE.sub(replace, text)
+
+
+def escape_leftover_tokens(text):
+    """Typeset unfilled placeholders literally so LaTeX still compiles."""
+    def replace(match):
+        return r"\texttt{" + escape_latex(match.group(0)) + "}"
+
+    return TOKEN_RE.sub(replace, text)
+
+
+def apply_logo_policy(text, template_path, result, data):
+    """Remove the accreditation logo when in-scope setpoints are <= 50%.
+
+    A logo is detected by standardized filename (default
+    ``logo_iso17025.png``; ``logo_iso17025*.png`` accepted) or identical bytes
+    to the reusable asset, either as an absolute path or relative to the
+    template folder. Matching ``\\includegraphics`` commands are removed.
+    """
+    accreditation = result.get("accreditation") or {}
+    logo_file = str(
+        accreditation.get("logo_file")
+        or data.get("logo_file")
+        or (data.get("lab") or {}).get("logo_file")
+        or "logo_iso17025.png"
+    )
+    show_logo = bool(accreditation.get("show_logo"))
+    logo_base = os.path.basename(logo_file).lower()
+    logo_stem = os.path.splitext(logo_base)[0]
+    ref_path = (
+        logo_file
+        if os.path.isabs(logo_file)
+        else os.path.join(ROOT, "assets", os.path.basename(logo_file))
+    )
+    ref_bytes = None
+    if os.path.isfile(ref_path):
+        with open(ref_path, "rb") as handle:
+            ref_bytes = handle.read()
+
+    template_dir = os.path.dirname(os.path.abspath(template_path))
+    info = {
+        "logo_file": logo_base,
+        "logo_source": None,
+        "show_logo": show_logo,
+        "logo_found": False,
+        "logo_hidden": False,
+        "other_images": [],
+    }
+    spans = []
+    other_images = set()
+    for match in INCLUDE_RE.finditer(text):
+        arg = match.group(1).strip()
+        base = os.path.basename(arg).lower()
+        found = None
+        if base == logo_base or (
+            base.startswith(logo_stem) and base.endswith(".png")
+        ):
+            found = "filename"
+        elif ref_bytes is not None:
+            candidate = (
+                arg if os.path.isabs(arg) else os.path.join(template_dir, arg)
+            )
+            try:
+                with open(candidate, "rb") as handle:
+                    if handle.read() == ref_bytes:
+                        found = "reference_asset"
+            except OSError:
+                pass
+        if found:
+            spans.append((match.start(), match.end()))
+            if info["logo_source"] != "filename":
+                info["logo_source"] = found
+        else:
+            other_images.add(base)
+
+    info["logo_found"] = bool(spans)
+    info["other_images"] = sorted(other_images)
+    if show_logo or not spans:
+        return text, info
+
+    for start, end in reversed(spans):
+        text = text[:start] + text[end:]
+    info["logo_hidden"] = True
+    return text, info
+
+
+def find_tectonic():
+    candidates = [
+        os.environ.get("TECTONIC"),
+        shutil.which("tectonic"),
+        os.path.expanduser("~/.local/bin/tectonic"),
+    ]
+    for candidate in candidates:
+        if candidate and (os.path.isfile(candidate) or shutil.which(candidate)):
+            return candidate
+    raise SystemExit(
+        "tectonic not found. Install Tectonic or set the TECTONIC environment "
+        "variable to its executable. See SKILL.md Requirements."
+    )
+
+
+def latex_log_summary(log):
+    return {
+        "overfull": len(re.findall(r"^Overfull \\[hv]box", log, re.M)),
+        "underfull": len(re.findall(r"^Underfull \\[hv]box", log, re.M)),
+        "undefined": len(re.findall(r"Undefined control sequence", log)),
+        "missing_characters": len(re.findall(r"Missing character", log)),
+    }
+
+
+def latex_error_lines(log, stderr):
+    lines = log.splitlines()
+    errors = []
+    for index, line in enumerate(lines):
+        lowered = line.lower()
+        if (
+            line.startswith("!")
+            or "undefined control sequence" in lowered
+            or lowered.startswith("error")
+        ):
+            snippet = line.strip()
+            if index + 1 < len(lines) and lines[index + 1].strip():
+                snippet += " | " + lines[index + 1].strip()
+            errors.append(snippet)
+        if len(errors) >= 12:
+            break
+    if not errors:
+        tail = (stderr or "").strip().splitlines()[-12:]
+        errors = [line.rstrip() for line in tail if line.strip()]
+    return errors[:12]
+
+
+def compile_latex(template_path, source, pdf_path):
+    tectonic = find_tectonic()
+    template_path = os.path.abspath(template_path)
+    template_dir = os.path.dirname(template_path)
+    work_dir = tempfile.mkdtemp(prefix="kalibrasi-latex-")
+    atexit.register(shutil.rmtree, work_dir, ignore_errors=True)
+    try:
+        ignore = shutil.ignore_patterns(
+            ".git", "__pycache__", "*.aux", "*.log", "*.out", "*.pdf",
+            ".DS_Store",
+        )
+        shutil.copytree(template_dir, work_dir, dirs_exist_ok=True, ignore=ignore)
+        tex_name = os.path.basename(template_path)
+        tex_path = os.path.join(work_dir, tex_name)
+        with open(tex_path, "w", encoding="utf-8") as handle:
+            handle.write(source)
+        os.makedirs(os.path.dirname(os.path.abspath(pdf_path)), exist_ok=True)
         try:
-            with open(batch_path, "w", encoding="utf-8") as stream:
-                json.dump(commands, stream, ensure_ascii=False)
-            run(["batch", path, "--input", batch_path, "--stop-on-error"])
-        finally:
-            os.remove(batch_path)
+            result = subprocess.run(
+                [
+                    tectonic,
+                    "--outdir", work_dir,
+                    "--keep-logs",
+                    tex_path,
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=TECTONIC_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            raise SystemExit(
+                f"LaTeX compile timed out after {TECTONIC_TIMEOUT}s."
+            )
+        log_path = os.path.join(
+            work_dir, os.path.splitext(tex_name)[0] + ".log"
+        )
+        log = ""
+        if os.path.isfile(log_path):
+            with open(log_path, encoding="utf-8", errors="replace") as handle:
+                log = handle.read()
+        stderr = (result.stderr or "") + "\n" + (result.stdout or "")
+        produced = os.path.splitext(tex_path)[0] + ".pdf"
+        if result.returncode != 0 or not os.path.isfile(produced):
+            lines = latex_error_lines(log, stderr.strip())
+            raise SystemExit(
+                "LaTeX compile failed:\n"
+                + "\n".join(lines or [stderr.strip()[:500]])
+            )
+        shutil.copyfile(produced, pdf_path)
+        return latex_log_summary(log)
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
-    run(["close", path])
-    return doc_tokens(path)
+
+def render_document(template_path, values, limits, group_limits, section_count,
+                    pdf_path, result, data):
+    template_path = os.path.abspath(template_path)
+    if not template_path.lower().endswith(".tex"):
+        raise SystemExit(
+            "Template must be a LaTeX .tex file; DOCX templates are no "
+            f"longer supported: {template_path}"
+        )
+    source = load_template(template_path)
+    text, expanded = expand_sections_tex(source, section_count)
+    text, logo_info = apply_logo_policy(text, template_path, result, data)
+    text = expand_rows_tex(text, limits, group_limits)
+    text = trim_latex_rows(text, limits, group_limits)
+    template_tokens = set(TOKEN_RE.findall(text))
+    filled = fill_tokens(text, values)
+    leftover = sorted(set(TOKEN_RE.findall(filled)))
+    filled = escape_leftover_tokens(filled)
+    latex_info = compile_latex(template_path, filled, pdf_path)
+    return {
+        "leftover": leftover,
+        "template_tokens": template_tokens,
+        "expanded": expanded,
+        "logo": logo_info,
+        "latex": latex_info,
+        "has_row_blocks": "[[ROWS_BEGIN" in source,
+    }
 
 
-# ---------------------------------------------------------------- PDF
+# ---------------------------------------------------------------- calculation sheet PDF helpers
 
 def export_pdf(docx_path, pdf_path):
     docx_path = os.path.abspath(docx_path)
@@ -628,6 +1013,25 @@ try {{
         "PDF export failed. PDF export needs Microsoft Word on Windows or "
         "LibreOffice (soffice) on PATH. The DOCX was still written."
     )
+
+
+def finish_pdf(docx_path, pdf_path, temp_dir):
+    """Export the PDF and remove the temporary DOCX working copy."""
+    try:
+        export_pdf(docx_path, pdf_path)
+    except SystemExit:
+        fallback = os.path.splitext(pdf_path)[0] + ".docx"
+        try:
+            shutil.copyfile(docx_path, fallback)
+            sys.stderr.write(
+                "PDF export failed; DOCX fallback kept at "
+                f"{fallback}\n"
+            )
+        except OSError:
+            pass
+        raise
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def check_raw_warnings(template_tokens, data, points, prefix="", label=""):
@@ -720,145 +1124,6 @@ def check_raw_warnings(template_tokens, data, points, prefix="", label=""):
                 )
     return warnings
 
-
-def _element_text(element):
-    return "".join(node.text or "" for node in element.iter(f"{{{W_NS}}}t"))
-
-
-def _replace_token_prefix(element, old, new):
-    for node in element.iter(f"{{{W_NS}}}t"):
-        if node.text and old in node.text:
-            node.text = node.text.replace(old, new)
-
-
-def _set_page_break_before(paragraph):
-    pPr = paragraph.find(f"{{{W_NS}}}pPr")
-    if pPr is None:
-        pPr = ET.Element(f"{{{W_NS}}}pPr")
-        paragraph.insert(0, pPr)
-    if pPr.find(f"{{{W_NS}}}pageBreakBefore") is not None:
-        return
-    index = 0
-    for position, child in enumerate(list(pPr)):
-        if child.tag.split("}")[-1] in ("pStyle", "keepNext", "keepLines"):
-            index = position + 1
-    pPr.insert(index, ET.Element(f"{{{W_NS}}}pageBreakBefore"))
-
-
-def _page_break_paragraph():
-    paragraph = ET.Element(f"{{{W_NS}}}p")
-    pPr = ET.SubElement(paragraph, f"{{{W_NS}}}pPr")
-    spacing = ET.SubElement(pPr, f"{{{W_NS}}}spacing")
-    spacing.set(f"{{{W_NS}}}before", "0")
-    spacing.set(f"{{{W_NS}}}after", "0")
-    run = ET.SubElement(paragraph, f"{{{W_NS}}}r")
-    br = ET.SubElement(run, f"{{{W_NS}}}br")
-    br.set(f"{{{W_NS}}}type", "page")
-    return paragraph
-
-
-def expand_section_blocks(path, count):
-    """Clone every marker-delimited section block ``count`` times.
-
-    A template may hold several blocks (for example one on the certificate
-    page and one on the raw-data page). Each block is written once with ``S1_``
-    tokens between ``[[SECTION_BEGIN]]`` and ``[[SECTION_END]]``. Each block is
-    copied for sections 2..count with the prefix rewritten; clones after the
-    first start on a new page. Markers are removed.
-
-    Returns True when markers were found, False for a manual template without
-    markers.
-    """
-    with zipfile.ZipFile(path) as source:
-        order = [info.filename for info in source.infolist()]
-        entries = {name: source.read(name) for name in order}
-
-    document = "word/document.xml"
-    raw_xml = entries[document].decode("utf-8", errors="replace")
-    declarations = re.findall(r'xmlns:([A-Za-z0-9_.]+)\s*=\s*"([^"]*)"', raw_xml)
-    for prefix, uri in declarations:
-        try:
-            ET.register_namespace(prefix, uri)
-        except ValueError:
-            pass
-
-    root = ET.fromstring(entries[document])
-    body = root.find(f"{{{W_NS}}}body")
-    children = list(body)
-
-    markers = []
-    for element in children:
-        text = _element_text(element).strip()
-        if text in (SECTION_BEGIN, SECTION_END):
-            markers.append((text, element))
-
-    if not markers:
-        return False
-    if len(markers) % 2:
-        raise SystemExit(
-            "Section markers are incomplete. Every [[SECTION_BEGIN]] needs a "
-            "matching [[SECTION_END]]."
-        )
-    for index in range(0, len(markers), 2):
-        if markers[index][0] != SECTION_BEGIN or markers[index + 1][0] != SECTION_END:
-            raise SystemExit(
-                "Section markers are out of order. Put [[SECTION_BEGIN]] "
-                "before [[SECTION_END]] for each block."
-            )
-
-    for index in range(0, len(markers), 2):
-        begin_marker = markers[index][1]
-        end_marker = markers[index + 1][1]
-        current = list(body)
-        start = current.index(begin_marker)
-        stop = current.index(end_marker)
-        block = current[start + 1:stop]
-        if not block:
-            raise SystemExit("A block between section markers is empty.")
-        for number in range(2, count + 1):
-            clones = []
-            for element in block:
-                clone = copy.deepcopy(element)
-                _replace_token_prefix(clone, "S1_", f"S{number}_")
-                clones.append(clone)
-            if clones:
-                if clones[0].tag == f"{{{W_NS}}}p":
-                    _set_page_break_before(clones[0])
-                else:
-                    clones.insert(0, _page_break_paragraph())
-            for clone in clones:
-                body.insert(list(body).index(end_marker), clone)
-
-    for _, marker in markers:
-        body.remove(marker)
-
-    entries[document] = _serialize_document(root, declarations)
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
-        for name in order:
-            target.writestr(name, entries[name])
-    return True
-
-
-def _serialize_document(root, declarations):
-    """Serialize document.xml and keep every original namespace prefix.
-
-    Word stores prefix names in ``mc:Ignorable`` attribute values. If a prefix
-    declaration is dropped because ElementTree finds it unused, Word reports the
-    file as corrupted. Re-add any missing declaration explicitly.
-    """
-    text = ET.tostring(root, encoding="unicode")
-    end = text.find(">")
-    head = text[:end]
-    extra = ""
-    for prefix, uri in declarations:
-        if f"xmlns:{prefix}=" not in head:
-            extra += f' xmlns:{prefix}="{uri}"'
-    text = head + extra + text[end:]
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n' + text
-    ).encode("utf-8")
-
-
 def check_row_warnings(template_tokens, points, prefix, label):
     """Warn when a section has more points than the template has rows."""
     escaped = re.escape(prefix)
@@ -874,228 +1139,23 @@ def check_row_warnings(template_tokens, points, prefix, label):
         ]
     return []
 
-
-def coalesce_tokens_in_docx(path):
-    """Join {{TOKEN}} fragments split across Word runs inside each paragraph.
-
-    Word frequently splits a typed placeholder across multiple ``w:t`` runs.
-    The fill step searches for the whole token string, so coalescing makes the
-    replacement reliable. Only document.xml is touched; markers are not braces.
-    """
-    with zipfile.ZipFile(path) as source:
-        order = [entry.filename for entry in source.infolist()]
-        entries = {name: source.read(name) for name in order}
-    changed_any = False
-    for part in ("word/document.xml",):
-        if part not in entries:
-            continue
-        raw_xml = entries[part].decode("utf-8", errors="replace")
-        declarations = re.findall(r'xmlns:([A-Za-z0-9_.]+)\s*=\s*"([^"]*)"', raw_xml)
-        for prefix, uri in declarations:
-            try:
-                ET.register_namespace(prefix, uri)
-            except ValueError:
-                pass
-        root = ET.fromstring(entries[part])
-        changed = False
-
-        def set_node_text(node, value):
-            node.text = value
-            if value and (value[0].isspace() or value[-1].isspace()):
-                node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-
-        for paragraph in root.iter(f"{{{W_NS}}}p"):
-            nodes = list(paragraph.iter(f"{{{W_NS}}}t"))
-            if not nodes:
-                continue
-            while True:
-                texts = [node.text or "" for node in nodes]
-                joined = "".join(texts)
-                starts = []
-                position = 0
-                for item in texts:
-                    starts.append(position)
-                    position += len(item)
-                split = None
-                for match in re.finditer(r"\{\{[^{}]+\}\}", joined):
-                    start, end = match.span()
-                    hit = [
-                        index for index in range(len(nodes))
-                        if starts[index] < end
-                        and starts[index] + len(texts[index]) > start
-                    ]
-                    if len(hit) > 1:
-                        split = (match, hit, start, end, texts)
-                        break
-                if split is None:
-                    break
-                match, hit, start, end, texts = split
-                first, last = hit[0], hit[-1]
-                first_rel = start - starts[first]
-                last_rel = end - starts[last]
-                set_node_text(
-                    nodes[first],
-                    texts[first][:first_rel] + match.group(0),
-                )
-                for index in hit[1:]:
-                    if index == last:
-                        set_node_text(nodes[index], texts[index][last_rel:])
-                    else:
-                        set_node_text(nodes[index], "")
-                changed = True
-        if changed:
-            entries[part] = _serialize_document(root, declarations)
-            changed_any = True
-    if changed_any:
-        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
-            for name in order:
-                target.writestr(name, entries[name])
-    return changed_any
-
-
-def apply_logo_policy(path, result, data):
-    """Hide or keep the accreditation logo image based on scope ratio.
-
-    The template is supplied by the user. Detection matches the standardized
-    logo filename (default ``logo_iso17025.png``; ``logo_iso17025*.png`` is
-    accepted) OR identical bytes to the reusable asset
-    ``assets/logo_iso17025.png`` (so a Word-inserted copy named image1.png is
-    still recognized). Override with ``logo_file`` / ``lab.logo_file``.
-    When ``result.accreditation.show_logo`` is false the matching drawing is
-    removed from document/header/footer XML parts.
-    """
-    accreditation = result.get("accreditation") or {}
-    logo_file = str(
-        accreditation.get("logo_file")
-        or data.get("logo_file")
-        or (data.get("lab") or {}).get("logo_file")
-        or "logo_iso17025.png"
-    )
-    show_logo = bool(accreditation.get("show_logo"))
-    logo_base = os.path.basename(logo_file).lower()
-    logo_stem = os.path.splitext(logo_base)[0]
-    ref_path = (
-        logo_file if os.path.isabs(logo_file)
-        else os.path.join(ROOT, "assets", os.path.basename(logo_file))
-    )
-    ref_bytes = None
-    if os.path.isfile(ref_path):
-        with open(ref_path, "rb") as handle:
-            ref_bytes = handle.read()
-    info = {
-        "logo_file": logo_base,
-        "logo_source": None,
-        "show_logo": show_logo,
-        "logo_found": False,
-        "logo_hidden": False,
-        "other_images": [],
-    }
-    with zipfile.ZipFile(path) as source:
-        order = [entry.filename for entry in source.infolist()]
-        entries = {name: source.read(name) for name in order}
-
-    parts = [
-        name for name in order
-        if re.fullmatch(r"word/(document|header\d*|footer\d*)\.xml", name)
-    ]
-    found = {}
-    other_images = set()
-    for part in parts:
-        rels_name = "word/_rels/" + os.path.basename(part) + ".rels"
-        if rels_name not in entries:
-            continue
-        rel_root = ET.fromstring(entries[rels_name])
-        ids = set()
-        for rel in rel_root:
-            target = rel.get("Target", "")
-            base = os.path.basename(target).lower()
-            rel_type = rel.get("Type", "")
-            if not rel_type.endswith("/image"):
-                continue
-            matched = None
-            if base == logo_base or (
-                base.startswith(logo_stem) and base.endswith(".png")
-            ):
-                matched = "filename"
-            elif ref_bytes is not None:
-                media_path = os.path.normpath(
-                    os.path.join(os.path.dirname(part), target.lstrip("/"))
-                ).replace("\\", "/")
-                if media_path in entries and entries[media_path] == ref_bytes:
-                    matched = "reference_asset"
-            if matched:
-                ids.add(rel.get("Id"))
-                if info["logo_source"] != "filename":
-                    info["logo_source"] = matched
-            else:
-                other_images.add(os.path.basename(target))
-        if ids:
-            found[part] = ids
-
-    info["logo_found"] = bool(found)
-    info["other_images"] = sorted(other_images)
-    if show_logo or not found:
-        return info
-
-    for part, ids in found.items():
-        raw_xml = entries[part].decode("utf-8", errors="replace")
-        declarations = re.findall(r'xmlns:([A-Za-z0-9_.]+)\s*=\s*"([^"]*)"', raw_xml)
-        for prefix, uri in declarations:
-            try:
-                ET.register_namespace(prefix, uri)
-            except ValueError:
-                pass
-        root = ET.fromstring(entries[part])
-        parent_map = {
-            child: parent for parent in root.iter() for child in parent
-        }
-        for wrapper in ("drawing", "pict"):
-            for element in list(root.iter(f"{{{W_NS}}}{wrapper}")):
-                refs = set()
-                for node in element.iter():
-                    for attr, value in node.attrib.items():
-                        if (
-                            attr.endswith("}embed")
-                            or attr.endswith("}id")
-                            or attr.endswith("}link")
-                        ):
-                            refs.add(value)
-                if refs & ids:
-                    parent = parent_map.get(element)
-                    if parent is not None:
-                        parent.remove(element)
-        entries[part] = _serialize_document(root, declarations)
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
-        for name in order:
-            target.writestr(name, entries[name])
-    info["logo_hidden"] = True
-    return info
-
-
-def render_multi(args, data, result, common, sections):
-    """Render one DOCX with section-prefixed tokens ``S1_``, ``S2_``, ..."""
-    section_results = result.get("sections") or []
+def render_multi(args, data, result, common, sections, pdf_path):
+    """Render one LaTeX document with section-prefixed tokens S1_, S2_, ..."""
     if os.path.abspath(args.template) == os.path.abspath(BASE):
         raise SystemExit(
-            "The base template holds one section. Use a custom template with "
-            "S1_, S2_, ... tokens, or render one section with --section <id>."
+            "The base template holds one section. Use a custom .tex template "
+            "with S1_, S2_, ... tokens, or render one section with --section."
         )
-
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    run(["close", args.out], check=False)
-    shutil.copyfile(args.template, args.out)
-    expanded = expand_section_blocks(args.out, len(sections))
-    logo_info = apply_logo_policy(args.out, result, data)
-    coalesce_tokens_in_docx(args.out)
-
-    first_view = section_view(common, sections[0])
-    values = build_values(first_view, section_results[0])
+    section_results = result.get("sections") or []
+    values = build_values(
+        section_view(common, sections[0]), section_results[0]
+    )
     for index, (section, section_result) in enumerate(
         zip(sections, section_results), start=1
     ):
-        view = section_view(common, section)
-        values.update(build_section_values(view, section_result, index))
-
+        values.update(build_section_values(
+            section_view(common, section), section_result, index
+        ))
     all_standards = []
     seen_standards = set()
     sources = [common.get("standards", []) or []]
@@ -1110,12 +1170,8 @@ def render_multi(args, data, result, common, sections):
                 seen_standards.add(key)
                 all_standards.append(std)
     values["INSTRUMEN"] = instrument_text(all_standards)
-    values["INSTRUMEN_KOREKSI"] = instrument_text(
-        all_standards, roles=("standard",)
-    )
-    values["INSTRUMEN_ENV"] = instrument_text(
-        all_standards, roles=("environment",)
-    )
+    values["INSTRUMEN_KOREKSI"] = instrument_text(all_standards, roles=("standard",))
+    values["INSTRUMEN_ENV"] = instrument_text(all_standards, roles=("environment",))
     resolutions = {
         (section_result.get("uut") or {}).get("resolusi")
         for section_result in section_results
@@ -1123,18 +1179,26 @@ def render_multi(args, data, result, common, sections):
     if len(resolutions) > 1:
         values["RESOLUSI"] = "Per bagian"
 
-    template_tokens = doc_tokens(args.out)
-    if not any(re.match(r"S\d+_", token) for token in template_tokens):
+    source = load_template(args.template)
+    expanded_text, expanded = expand_sections_tex(source, len(sections))
+    preview_tokens = set(TOKEN_RE.findall(expanded_text))
+    if not any(re.match(r"S\d+_", token) for token in preview_tokens):
         raise SystemExit(
             "Multi-section template needs section tokens such as "
             "{{S1_LABEL}}, {{S1_R1_SP}}, {{S2_LABEL}}, or {{S2_R1_UUT}}."
         )
 
-    leftover = fill(args.out, values, {
+    limits = {
         f"S{index}_": len(section_result.get("points", []))
         for index, section_result in enumerate(section_results, start=1)
-    }, group_limits=result.get("profile_row_groups") or {})
+    }
+    group_limits = result.get("profile_row_groups") or {}
+    rendered = render_document(
+        args.template, values, limits, group_limits, len(sections),
+        pdf_path, result, data,
+    )
     warnings = []
+    logo_info = rendered["logo"]
     if (not logo_info["show_logo"] and not logo_info["logo_found"]
             and logo_info["other_images"]):
         warnings.append(
@@ -1142,54 +1206,46 @@ def render_multi(args, data, result, common, sections):
             f"other images: {', '.join(logo_info['other_images'])}. "
             "Logo visibility rule was not applied; standardize the logo filename."
         )
-    if not expanded and len(sections) > 1:        warnings.append(
+    if not expanded and len(sections) > 1:
+        warnings.append(
             "Template has no [[SECTION_BEGIN]]/[[SECTION_END]] markers; "
-            "only the section blocks already in the template are filled. "
-            "Wrap one block with markers to repeat it automatically."
+            "manual S1_/S2_ blocks are used as provided."
         )
+    template_tokens = rendered["template_tokens"]
     for index, (section, section_result) in enumerate(
         zip(sections, section_results), start=1
     ):
         view = section_view(common, section)
         label = f"[{section_result.get('label') or section.get('id')}]"
         warnings.extend(check_raw_warnings(
-            template_tokens,
-            view,
-            section_result.get("points", []),
-            prefix=f"S{index}_",
-            label=label,
+            template_tokens, view, section_result.get("points", []),
+            prefix=f"S{index}_", label=label,
         ))
-        warnings.extend(check_row_warnings(
-            template_tokens,
-            section_result.get("points", []),
-            prefix=f"S{index}_",
-            label=label,
-        ))
-
-    if leftover:
+        if not rendered["has_row_blocks"]:
+            warnings.extend(check_row_warnings(
+                template_tokens, section_result.get("points", []),
+                prefix=f"S{index}_", label=label,
+            ))
+    if rendered["leftover"]:
         warnings.append(
             "Template tokens without values were left as-is: "
-            + ", ".join("{{" + token + "}}" for token in sorted(leftover))
+            + ", ".join("{{" + token + "}}" for token in rendered["leftover"])
         )
-
-    pdf_path = os.path.splitext(args.out)[0] + ".pdf"
-    if args.pdf:
-        export_pdf(args.out, pdf_path)
-
     print(json.dumps({
-        "docx": os.path.abspath(args.out),
-        "pdf": os.path.abspath(pdf_path) if args.pdf else None,
+        "pdf": os.path.abspath(pdf_path),
+        "template": os.path.abspath(args.template),
+        "latex": rendered["latex"],
         "sections": [
             {
                 "id": section.get("id"),
                 "label": section.get("label"),
                 "points": len(section.get("points", [])),
             }
-            for section in section_results
+            for section in sections
         ],
-        "points": sum(len(section.get("points", [])) for section in section_results),
+        "points": sum(len(section.get("points", [])) for section in sections),
         "logo": logo_info,
-        "leftover_tokens": sorted(leftover),
+        "leftover_tokens": rendered["leftover"],
         "warnings": warnings,
     }, indent=2))
 
@@ -1198,13 +1254,22 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True)
     parser.add_argument("--result", required=True)
-    parser.add_argument("--out", required=True)
-    parser.add_argument("--template", default=BASE)
+    parser.add_argument("--out", required=True, help="Output PDF path")
+    parser.add_argument("--template", default=BASE,
+                        help="LaTeX template (.tex), default assets/base_template.tex")
     parser.add_argument("--section", default=None,
                         help="Render one section id or index from a multi-section result.")
-    parser.add_argument("--pdf", action="store_true")
     args = parser.parse_args()
     require_release_lock()
+
+    pdf_path = os.path.abspath(args.out)
+    if not pdf_path.lower().endswith(".pdf"):
+        raise SystemExit("--out must be a .pdf path")
+    if not str(args.template).lower().endswith(".tex"):
+        raise SystemExit(
+            "Template must be a LaTeX .tex file; DOCX templates are no "
+            f"longer supported: {args.template}"
+        )
 
     with open(args.input, encoding="utf-8-sig") as handle:
         data = json.load(handle)
@@ -1226,7 +1291,8 @@ def main():
             for item in result.get("blockers", []):
                 sys.stderr.write("  - " + item + "\n")
             raise SystemExit(2)
-        render_multi(args, data, result, common, sections)
+        os.makedirs(os.path.dirname(pdf_path), exist_ok=True)
+        render_multi(args, data, result, common, sections, pdf_path)
         return
 
     if not result.get("ok"):
@@ -1236,36 +1302,26 @@ def main():
         raise SystemExit(2)
 
     points = result.get("points", [])
-    is_base = os.path.abspath(args.template) == os.path.abspath(BASE)
-    if is_base and len(points) > MAX_ROWS:
-        raise SystemExit(f"Base template fits {MAX_ROWS} points; got {len(points)}.")
     if not points:
         raise SystemExit("No computed points to render.")
+    if os.path.abspath(args.template) == os.path.abspath(BASE) and len(points) > MAX_ROWS:
+        raise SystemExit(f"Base template fits {MAX_ROWS} points; got {len(points)}.")
 
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    # Drop any officecli resident cache for a previous render at this path.
-    run(["close", args.out], check=False)
-    shutil.copyfile(args.template, args.out)
-    expanded = expand_section_blocks(args.out, 1)
-    logo_info = apply_logo_policy(args.out, result, data)
-    coalesce_tokens_in_docx(args.out)
-
+    source = load_template(args.template)
+    _, expanded = expand_sections_tex(source, 1)
     values = build_values(data, result)
+    limits = {"": len(points)}
     if expanded:
-        # One section rendered on a template that carries section tokens.
         values.update(build_section_values(data, result, 1))
-    template_tokens = doc_tokens(args.out)
+        limits["S1_"] = len(points)
+    rendered = render_document(
+        args.template, values, limits,
+        result.get("profile_row_groups") or {}, 1,
+        pdf_path, result, data,
+    )
     prefix = "S1_" if expanded else ""
-    row_indexes = [
-        int(match.group(1))
-        for token in template_tokens
-        if (match := re.match(rf"{re.escape(prefix)}R(\d+)_", token))
-    ]
-    leftover = fill(args.out, values, (
-        {"": len(points), "S1_": len(points)} if expanded
-        else {"": len(points)}
-    ), group_limits=result.get("profile_row_groups") or {})
     warnings = []
+    logo_info = rendered["logo"]
     if (not logo_info["show_logo"] and not logo_info["logo_found"]
             and logo_info["other_images"]):
         warnings.append(
@@ -1273,106 +1329,24 @@ def main():
             f"other images: {', '.join(logo_info['other_images'])}. "
             "Logo visibility rule was not applied; standardize the logo filename."
         )
-    has_raw_tokens = any(
-        re.fullmatch(
-            rf"{re.escape(prefix)}R\d+_(S\d+|U\d+|STD_RAW|UUT_RAW|RAW\d+|"
-            rf"RAW_SIDE|RAW_MEAN|RAW_COUNT|RAW_UNIT)",
-            token,
-        )
-        for token in template_tokens
-    )
-    if has_raw_tokens:
-        for index, point in enumerate(points, start=1):
-            uut_n = len(point.get("uut_readings", []))
-            std_n = len(point.get("std_readings", []))
-            raw_side, raw_values = pick_raw_side(data, point)
-            std_slots = max(
-                (int(match.group(1)) for token in template_tokens
-                 if (match := re.fullmatch(rf"{re.escape(prefix)}R{index}_S(\d+)", token))),
-                default=0,
-            )
-            uut_slots = max(
-                (int(match.group(1)) for token in template_tokens
-                 if (match := re.fullmatch(rf"{re.escape(prefix)}R{index}_U(\d+)", token))),
-                default=0,
-            )
-            raw_slots = max(
-                (int(match.group(1)) for token in template_tokens
-                 if (match := re.fullmatch(rf"{re.escape(prefix)}R{index}_RAW(\d+)", token))),
-                default=0,
-            )
-            has_std_join = f"{prefix}R{index}_STD_RAW" in template_tokens
-            has_uut_join = f"{prefix}R{index}_UUT_RAW" in template_tokens
-
-            if raw_slots:
-                if raw_side == "UUT":
-                    uut_slots = max(uut_slots, raw_slots)
-                else:
-                    std_slots = max(std_slots, raw_slots)
-                if len(raw_values) > raw_slots:
-                    target = "UUT" if raw_side == "UUT" else "standard"
-                    warnings.append(
-                        f"Row {index}: the template has {raw_slots} generic "
-                        f"RAW slots but {len(raw_values)} {target} readings "
-                        f"were supplied; only the first {raw_slots} are shown."
-                    )
-                if uut_n > 1 and std_n > 1:
-                    warnings.append(
-                        f"Row {index}: both UUT and standard have multiple "
-                        f"readings; generic RAW tokens show {raw_side}. Use "
-                        f"explicit R{index}_S#/R{index}_U# tokens to show both."
-                    )
-
-            if uut_n > 1:
-                if not uut_slots and not has_uut_join:
-                    warnings.append(
-                        f"Row {index}: {uut_n} UUT readings were averaged, but "
-                        f"the template has no UUT raw-reading placeholder "
-                        f"({{{{R{index}_U1}}}}... or {{{{R{index}_UUT_RAW}}}})."
-                    )
-                elif not has_uut_join and uut_n > uut_slots:
-                    warnings.append(
-                        f"Row {index}: the template has {uut_slots} UUT raw "
-                        f"slots but {uut_n} readings were supplied; only the "
-                        f"first {uut_slots} are shown. Add slots or "
-                        f"{{{{R{index}_UUT_RAW}}}}."
-                    )
-            if std_n > 1:
-                if not std_slots and not has_std_join:
-                    warnings.append(
-                        f"Row {index}: {std_n} standard readings were averaged, "
-                        f"but the template has no standard raw-reading "
-                        f"placeholder ({{{{R{index}_S1}}}}... or "
-                        f"{{{{R{index}_STD_RAW}}}})."
-                    )
-                elif not has_std_join and std_n > std_slots:
-                    warnings.append(
-                        f"Row {index}: the template has {std_slots} standard "
-                        f"raw slots but {std_n} readings were supplied; only "
-                        f"the first {std_slots} are shown. Add slots or "
-                        f"{{{{R{index}_STD_RAW}}}}."
-                    )
-    if leftover:
+    template_tokens = rendered["template_tokens"]
+    warnings.extend(check_raw_warnings(
+        template_tokens, data, points, prefix=prefix
+    ))
+    if not rendered["has_row_blocks"]:
+        warnings.extend(check_row_warnings(template_tokens, points, prefix, ""))
+    if rendered["leftover"]:
         warnings.append(
             "Template tokens without values were left as-is: "
-            + ", ".join("{{" + token + "}}" for token in sorted(leftover))
+            + ", ".join("{{" + token + "}}" for token in rendered["leftover"])
         )
-    if row_indexes and len(points) > max(row_indexes):
-        warnings.append(
-            f"Template has row placeholders up to R{max(row_indexes)}; "
-            f"{len(points)} points supplied."
-        )
-
-    pdf_path = os.path.splitext(args.out)[0] + ".pdf"
-    if args.pdf:
-        export_pdf(args.out, pdf_path)
-
     print(json.dumps({
-        "docx": os.path.abspath(args.out),
-        "pdf": os.path.abspath(pdf_path) if args.pdf else None,
+        "pdf": os.path.abspath(pdf_path),
+        "template": os.path.abspath(args.template),
+        "latex": rendered["latex"],
         "points": len(points),
         "logo": logo_info,
-        "leftover_tokens": sorted(leftover),
+        "leftover_tokens": rendered["leftover"],
         "warnings": warnings,
     }, indent=2))
 

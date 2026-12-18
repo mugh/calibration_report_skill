@@ -1,6 +1,6 @@
 ---
 name: laporan-kalibrasi
-description: Build an Indonesian calibration report (laporan/sertifikat kalibrasi) as DOCX + PDF, plus a calculation/traceability PDF, from instrument data, standard certificate data in the supabase-lab database, calibration readings, user-supplied uncertainty components, environment readings, and a report example. Computes correction by linear interpolation, deviation/correction, GUM uncertainty, CMC floor, environment uncertainty, and optional conformity. Use when the user says "buat laporan kalibrasi", "bikin sertifikat kalibrasi", "hitung ketidakpastian kalibrasi", "deviasi/koreksi", "report kalibrasi", or supplies calibration readings plus a report template.
+description: Build an Indonesian calibration report (laporan/sertifikat kalibrasi) as PDF, plus a calculation/traceability PDF, from instrument data, standard certificate data in the supabase-lab database, calibration readings, user-supplied uncertainty components, environment readings, and a report example. Computes correction by linear interpolation, deviation/correction, GUM uncertainty, CMC floor, environment uncertainty, and optional conformity. Use when the user says "buat laporan kalibrasi", "bikin sertifikat kalibrasi", "hitung ketidakpastian kalibrasi", "deviasi/koreksi", "report kalibrasi", or supplies calibration readings plus a report template.
 ---
 
 # Laporan Kalibrasi
@@ -8,8 +8,8 @@ description: Build an Indonesian calibration report (laporan/sertifikat kalibras
 Build a calibration report. The user supplies the instrument, readings,
 uncertainty components, environment data, and a report example. The database
 supplies standard-certificate corrections and CMC. The scripts in this skill
-do the arithmetic, render the certificate DOCX/PDF, and build the calculation
-sheet. Never compute or round by hand.
+do the arithmetic, render the certificate PDF, and build the calculation
+sheet PDF. Never compute or round by hand.
 
 ## Requirements
 
@@ -18,33 +18,38 @@ Check these before running any script. Do not assume this machine's paths.
 1. **Python 3.8+** with standard library only. No pip packages are needed.
    Run scripts from this skill's folder (the one containing this `SKILL.md`):
    `python scripts/compute.py ...`.
-2. **officecli CLI** is required for `render.py`, `calc.py`, and QA screenshots.
-   All DOCX edits go through it. Install officecli so `officecli --version`
-   works, then either add it to `PATH` or set `OFFICECLI` to its executable:
-   - PowerShell: `$env:OFFICECLI = "C:\path\to\officecli.exe"`
-   - bash: `export OFFICECLI=/path/to/officecli`
-   The scripts resolve `OFFICECLI` first, then `officecli` on `PATH`, then the
-   legacy path `C:\Users\MUGHN\.config\opencode\bin\officecli.exe`. If none is
-   found, `render.py` exits with an explicit message; stop and ask the user to
-   install officecli or set `OFFICECLI`.
-3. **PDF export** uses the first available engine:
-   - Windows: Microsoft Word COM (`Word.Application`) via PowerShell.
-   - Fallback on any OS (or when Word fails): LibreOffice headless, binary
-     `soffice` or `libreoffice` on `PATH`. Layout/fonts may differ slightly
-     from Word.
-   If neither is available, `render.py --pdf` and `calc.py` exit with a clear
-   message after writing the DOCX. Without Word/LibreOffice, deliver the DOCX
-   only and tell the user PDF could not be exported.
-   On Linux install LibreOffice (for example `sudo apt install libreoffice`)
-   and make sure `soffice --version` works.
+2. **Tectonic LaTeX engine** is required by `render.py` to compile the
+   certificate `.tex` template directly to PDF. `render.py` resolves the
+   `TECTONIC` environment variable first, then `tectonic` on `PATH`, then
+   `~/.local/bin/tectonic`. Install Tectonic (tested with 0.17.0) so
+   `tectonic --version` works, or set `TECTONIC` to its executable.
+   The first compile downloads and caches Tectonic's default TeX bundle, so it
+   needs internet access once unless the bundle is already cached. If Tectonic
+   is missing or compilation fails, `render.py` exits with a clear error and no
+   PDF is delivered; stop and ask the user to fix the engine or template.
+3. **officecli CLI and PDF export** are required by `calc.py` only, to build
+   the internal calculation sheet from a temporary DOCX working copy. Install
+   officecli so `officecli --version` works, then add it to `PATH` or set
+   `OFFICECLI` to its executable; `OFFICECLI` is tried first, then `officecli`
+   on `PATH`, then the legacy path
+   `C:\Users\MUGHN\.config\opencode\bin\officecli.exe`. PDF export uses
+   Microsoft Word COM when available, then LibreOffice headless (`soffice` or
+   `libreoffice` on `PATH`). If officecli or PDF export is unavailable,
+   `calc.py` exits with a clear message and no calculation PDF is delivered.
+   The temporary calculation-sheet DOCX is removed after export. The
+   certificate path does not use officecli, Word, or LibreOffice.
+   PDF QA uses poppler utilities (`pdfinfo`, `pdftotext`, `pdffonts`,
+   `pdfimages`, `pdftoppm`); on Linux install them with
+   `sudo apt install poppler-utils`.
 4. **Standards database (optional)**: step 2 uses the `supabase-lab` MCP server,
    project `data_standar_lab` (or the lab's Recall System). The Python scripts
    do not query it directly; the agent reads it during input collection. If the
    MCP server or database is unavailable, ask the user to paste the standard
    data and correction table; never invent corrections or CMC.
-5. **Templates**: `assets/base_template.docx` is bundled. A custom DOCX from
-   the user is optional; multi-section templates use the marker blocks in
-   `references/placeholders.md`.
+5. **Templates**: `assets/base_template.tex` is bundled as a complete LaTeX
+   document. A custom user template must also be a complete LaTeX `.tex` file;
+   DOCX templates are rejected. Multi-section and row-block templates use the
+   marker syntax in `references/placeholders.md`.
 6. **Release/profile governance**: core `general` runtime files are protected by
    `release.lock.json`; run `python scripts/release_lock.py --approver "<name>"`
    after tests and human review. Profiles must be checked, human-reviewed, and
@@ -81,9 +86,9 @@ Check these before running any script. Do not assume this machine's paths.
    guard the user supplies; a free-text rule is printed, never executed. All
    points must PASS for an overall PASS.
 8. Follow the user's template. Fill only the placeholders that exist in it.
-   No field is mandatory. A custom template must be DOCX; PDF, LaTeX, or an
-   image cannot be rendered, so ask for a DOCX. Do not claim pixel-perfect
-   layout from a PDF.
+   No field is mandatory. A custom template must be a complete LaTeX `.tex`
+   document; DOCX, PDF, or image templates are rejected, so ask for a `.tex`
+   file. Do not claim pixel-perfect layout from a PDF.
 9. Never deliver a report when `result.ok` is false.
 10. The certificate report shows the final `U` only, never the component
     budget. The component budget belongs to the separate calculation sheet
@@ -196,7 +201,8 @@ Ask for, or extract from the user's message:
   `tolerance_percent` of setpoint? numeric guard? rule text?
 - Result mode: `deviation` or `correction`, taken from the report example.
   No example: use the base template and `deviation`.
-- Template: base, or a DOCX path. No example: base.
+- Template: base, or a LaTeX `.tex` path. DOCX templates are rejected. No
+  example: base.
 - Anomalies: if a value looks wrong (for example resolution `2%`), ask the
   user and wait. Do not guess or silently drop it.
 
@@ -302,16 +308,16 @@ tolerance, and conformity.
 
 ### 6. Preflight template placeholders (early gate)
 
-Before rendering or building the calculation sheet, check the user's DOCX
-template against the result:
+Before rendering or building the calculation sheet, check the user's LaTeX
+`.tex` template against the result:
 
 ```bash
 python scripts/preflight.py --input input.json --result result.json \
-  --template "path\\template.docx"
+  --template "path/template.tex"
 ```
 
-Omit `--template` to check `assets/base_template.docx`. Add `--section <id>` when
-rendering one section with unprefixed tokens.
+Omit `--template` to check `assets/base_template.tex`. Add `--section <id>`
+when rendering one section with unprefixed tokens.
 
 - Exit code 0 (`ok: true`): continue to render.
 - Exit code 2 (`ok: false`): stop. Show `missing[]` to the user and ask for the
@@ -328,51 +334,55 @@ rendering one section with unprefixed tokens.
   treated as missing.
 - The base template is caught early for multi-section input (`template_capability`).
 
-### 7. Render DOCX and PDF
+### 7. Render PDF
+
+`--out` is the PDF path (must end in `.pdf`). Tectonic compiles the filled
+`.tex` template directly; the certificate path uses no DOCX template or
+working copy. Only the PDF is delivered.
 
 Base template (neutral, follows the common two-page layout):
 
 ```bash
 python scripts/render.py --input input.json --result result.json \
-  --out "Laporan_<nomet>_<YYYYMMDD>.docx" --pdf
+  --out "Laporan_<nomet>_<YYYYMMDD>.pdf"
 ```
 
 Custom template:
 
 ```bash
 python scripts/render.py --input input.json --result result.json \
-  --template "path\\template.docx" --out "Laporan_<nomet>_<YYYYMMDD>.docx" --pdf
+  --template "path/template.tex" --out "Laporan_<nomet>_<YYYYMMDD>.pdf"
 ```
 
-Multi-section report: use a custom DOCX with each repeated block wrapped in
-`[[SECTION_BEGIN]]` / `[[SECTION_END]]` (one block for certificate rows, one
-for raw-data rows if needed). The renderer copies every block once per section,
-fills `S1_`, `S2_`, ... tokens, trims unused rows, and starts section clones on
-a new page. The base template holds one section and is rejected for
-multi-section input.
+Multi-section report: use a custom LaTeX `.tex` template with each repeated
+block wrapped in `[[SECTION_BEGIN]]` / `[[SECTION_END]]` (one block for
+certificate rows, one for raw-data rows if needed). The renderer copies every
+block once per section, fills `S1_`, `S2_`, ... tokens, trims unused rows,
+and inserts `\clearpage` before each section clone after the first. The base
+template holds one section and is rejected for multi-section input.
 
 ```bash
 python scripts/render.py --input input.json --result result.json \
-  --template "template-multifungsi.docx" --out "Laporan_<nomet>_<YYYYMMDD>.docx" --pdf
+  --template "template-multifungsi.tex" --out "Laporan_<nomet>_<YYYYMMDD>.pdf"
 ```
 
 Render one section with the normal template tokens:
 
 ```bash
 python scripts/render.py --input input.json --result result.json \
-  --section dcv --out "Laporan_<nomet>_<YYYYMMDD>_dcv.docx" --pdf
+  --section dcv --out "Laporan_<nomet>_<YYYYMMDD>_dcv.pdf"
 ```
 
-PDF export uses Microsoft Word COM. If Word is unavailable, deliver the DOCX
-and say the PDF could not be rendered.
+`render.py` compiles the filled `.tex` with Tectonic. If TeX compilation fails,
+it exits with the LaTeX error and no PDF is delivered; do not deliver a fallback
+file as if it were the report.
 
 ### 8. Build the calculation sheet
 
-Three user-facing deliverables:
+Two user-facing deliverables, both PDF:
 
-1. `Laporan_<nomet>_<YYYYMMDD>.docx` - certificate report.
-2. `Laporan_<nomet>_<YYYYMMDD>.pdf` - certificate PDF.
-3. `Laporan_<nomet>_<YYYYMMDD>_perhitungan.pdf` - internal calculation and
+1. `Laporan_<nomet>_<YYYYMMDD>.pdf` - certificate report.
+2. `Laporan_<nomet>_<YYYYMMDD>_perhitungan.pdf` - internal calculation and
    traceability sheet, not a certificate.
 
 ```bash
@@ -387,43 +397,46 @@ coefficient, `u_c`, `nu_eff`, `k`, `U` computed, CMC, and `U` report. It is a
 calculation evidence sheet only: no tolerance, no PASS/FAIL, no conformity
 status. The summary table's Faktor Konversi column shows the conversion factor
 when `conversion` is active, else `-`. With a multi-section input it writes one
-block per section in the same document. It also writes a DOCX next to the PDF.
+block per section in the same document. Its DOCX working copy is temporary and
+deleted after PDF export.
 
 Use Indonesian labels in the calculation sheet; it is an internal document for
 review. Never deliver it when `result.ok` is false.
 
 ### 9. QA before delivery
 
-Use cheap checks first. Do not take screenshots of every page by default; images
-cost vision tokens. Screenshot only when layout is new/changed, an automated
-check flags an issue, or a visual spot-check is genuinely needed (one or two
-pages, not the whole document).
+QA runs on the final PDFs. The certificate has no DOCX stage; the calculation
+sheet's DOCX working copy is internal and temporary, so do not validate or
+inspect DOCX. Use cheap text/metadata checks first. Render a page to PNG only
+when layout is new/changed, a check flags an issue, or a visual spot-check is
+genuinely needed; screenshots cost vision tokens.
 
 1. Read the `render.py` JSON: `leftover_tokens` must be empty; review
    `warnings` (row overflow, truncated raw slots, missing markers). `preflight.py`
-   must already have passed.
-2. Run `officecli validate "<out>.docx"` for schema validity (short output).
-3. Run `officecli view "<out>.docx" issues` for layout warnings such as
-   overflow/clipping/page issues. Use `officecli view "<out>.docx" text` when
-   content needs checking (names, dates, standard list, result-mode label,
-   PASS/FAIL only when requested, multi-section blocks). Check the render JSON
-   `logo` field: when `result.accreditation.show_logo` is false the
-   `logo_iso17025.png` drawing must be removed (`logo_hidden: true`); when true
-   and `out_of_scope_points` > 0, those setpoint rows must show `*`.
-4. For a custom template compare content against the user's layout; leftover
-   `{{...}}` tokens are reported by the renderer and must be resolved with the
-   user. For a multi-section report check every section block: label, unit,
-   rows, result, and PASS/FAIL; a missing block leaves `S#_` tokens behind.
-5. Compare three random rows against `result.json` (STD, corrected STD, result,
-   U). Do not trust the template to round.
-6. Calculation sheet: check `officecli view "<out>_perhitungan.docx" issues`
-   and `text`; verify raw readings, correction arithmetic, `c_template` vs
-   effective `c`, `U`, CMC note, version stamp footer, and the four sections.
-7. Only if needed, take a screenshot of the specific suspect page (for example
-   `officecli view "<out>.docx" screenshot --page 1 -o page1.png`, or `--grid`
-   for layout diagnostics) and read it. Never default to screenshotting every
-   page of both certificate and calculation sheet.
-8. Report the DOCX path, the certificate PDF path, and the calculation PDF path.
+   must already have passed. Confirm `pdf` matches the requested output path.
+2. Run `pdfinfo "<out>.pdf"` and check page count and size are sane.
+3. Run `pdftotext -layout "<out>.pdf" -` and check content: names, dates,
+   standard list, result-mode label, PASS/FAIL only when requested,
+   multi-section blocks, and the logo scope. Check the render JSON `logo` field:
+   when `result.accreditation.show_logo` is false the logo drawing was removed
+   (`logo_hidden: true`); when true and `out_of_scope_points` > 0, those
+   setpoint rows must show `*`. Use `pdfimages -list "<out>.pdf"` when logo
+   presence needs confirmation.
+4. For a custom template compare extracted text against the user's layout;
+   leftover `{{...}}` tokens are reported by the renderer and must be resolved
+   with the user. For a multi-section report check every section block: label,
+   unit, rows, result, and PASS/FAIL; a missing block leaves `S#_` tokens
+   behind.
+5. Compare three random rows from the extracted text against `result.json`
+   (STD, corrected STD, result, U). Do not trust the template to round.
+6. Calculation sheet: run `pdfinfo` and `pdftotext -layout` on
+   `"<out>_perhitungan.pdf"`; verify raw readings, correction arithmetic,
+   `c_template` vs effective `c`, `U`, CMC note, version stamp footer, and the
+   four sections. Run `pdffonts` on both PDFs to confirm fonts are embedded.
+7. Only if needed, render the specific suspect page with
+   `pdftoppm -f <page> -l <page> -png -r 110 "<out>.pdf" page` and read the
+   image. Never default to screenshotting every page of both PDFs.
+8. Report the certificate PDF path and the calculation PDF path only.
 
 ## Input schema
 
@@ -506,8 +519,10 @@ is treated as one section. Example: `examples/input.multisection.json`.
 
 ## Base template contract
 
-`assets/base_template.docx` is neutral: no letterhead, no logo, two pages.
-Page 1 = certificate-style results. Page 2 = raw data record.
+`assets/base_template.tex` is a complete neutral LaTeX document: no letterhead,
+no logo, two pages. Page 1 = certificate-style results. Page 2 = raw data
+record. Its tables use `[[ROWS_BEGIN]] ... [[ROWS_END]]` blocks so the single
+`R1` row expands to one row per point (max 10).
 
 Placeholders:
 
@@ -555,15 +570,18 @@ Placeholders:
 - Full token reference with examples: `references/placeholders.md`.
 
 No placeholder is mandatory. The renderer fills whatever tokens the user's
-DOCX contains and leaves the rest of the layout untouched. Fields absent from
-the template stay absent; do not add rows, columns, or sections the user did
-not design. A token the skill cannot fill is left as-is and reported as a
-warning; ask the user for the value or tell them to remove the token. Unused
-data rows are removed automatically: a table row whose `R#` tokens all point
-past the section's point count is deleted, so a 10-row table works for fewer
-points. If the template has fewer row placeholders than points, the renderer
-warns instead of adding rows. A DOCX with no placeholders is copied unchanged;
-say so instead of inventing fields.
+`.tex` contains and leaves the rest of the LaTeX layout untouched. Fields absent
+from the template stay absent; do not add rows, columns, or sections the user
+did not design. A token the skill cannot fill is left in the PDF as literal
+text (`\texttt`-escaped) and reported as a warning; ask the user for the value
+or tell them to remove the token. Unused data rows are removed automatically:
+a table row whose `R#` tokens all point past the section's point count is
+deleted, so a 10-row table works for fewer points. Row blocks
+(`[[ROWS_BEGIN]] ... [[ROWS_END]]`) generate exactly the needed rows and are
+more reliable for multi-line LaTeX tables. If the template has fewer row
+placeholders than points, the renderer warns instead of adding rows. A `.tex`
+with no placeholders is compiled as-is (comments are stripped by the renderer
+before parsing); say so instead of inventing fields.
 
 ## Reference
 

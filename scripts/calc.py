@@ -11,15 +11,17 @@ Usage:
 """
 
 import argparse
+import atexit
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 
 from render import (
-    export_pdf,
+    finish_pdf,
     fmt,
     fmt_date,
     fmt_u,
@@ -1141,11 +1143,11 @@ def main():
     if not out_pdf.lower().endswith(".pdf"):
         raise SystemExit("--out must be a .pdf path")
     os.makedirs(os.path.dirname(out_pdf), exist_ok=True)
-    out_docx = os.path.splitext(out_pdf)[0] + ".docx"
+    temp_dir = tempfile.mkdtemp(prefix="kalibrasi-calc-")
+    atexit.register(shutil.rmtree, temp_dir, ignore_errors=True)
+    out_docx = os.path.join(temp_dir, "perhitungan.docx")
 
     run(["close", out_docx], check=False)
-    if os.path.exists(out_docx):
-        os.remove(out_docx)
     profile_hooks = None
     profile_name = data.get("profile") or "general"
     if profile_name != "general":
@@ -1163,10 +1165,9 @@ def main():
     else:
         build_docx(data, result, out_docx)
     run(["close", out_docx])
-    export_pdf(out_docx, out_pdf)
+    finish_pdf(out_docx, out_pdf, temp_dir)
 
     print(json.dumps({
-        "docx": out_docx,
         "pdf": out_pdf,
         "sections": len(sections),
         "points": (

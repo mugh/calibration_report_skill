@@ -5,7 +5,12 @@ letters, digits, and `_` only. The renderer fills the tokens that exist in the
 template, leaves everything else untouched, and reports leftover tokens as a
 warning. No token is mandatory.
 
-A custom template must be a DOCX. PDF, LaTeX, or an image cannot be filled.
+A custom template must be a complete LaTeX `.tex` document (preamble plus
+`\begin{document}...\end{document}`). DOCX, PDF, or image templates are
+rejected. Placeholders are parsed after LaTeX comments (`%` to end of line) are
+stripped, so a placeholder inside a comment is ignored. LaTeX-escaped
+placeholder/marker forms such as `\{\{TOKEN\}\}`, `[[SECTION\_BEGIN]]`, and
+hidden groups like `{\tiny[[SECTION_BEGIN]]\n}\\` are normalized automatically.
 
 ## 1. Scalar tokens
 
@@ -43,7 +48,7 @@ A custom template must be a DOCX. PDF, LaTeX, or an image cannot be filled.
 | `{{ENV_RH_RAW}}`, `{{ENV_RH_MEAN}}`, `{{ENV_RH_U}}`, `{{ENV_RH_UNIT}}`, `{{ENV_RH_N}}`, `{{ENV_RH_RES}}` | Aliases of the `RH_*` tokens | |
 | `{{BARO}}` | `barometer` | Display only |
 | `{{GRAV}}` | `gravitation` | Display only |
-| `{{INSTRUMEN}}` | One line per instrument in `standards` (correction and environment): name, nomet, certificate, due date, traceability | Joined with a pipe character |
+| `{{INSTRUMEN}}` | One line per instrument in `standards` (correction and environment): name, nomet, certificate, due date, traceability | Separate lines (`\\` in LaTeX) |
 | `{{INSTRUMEN_KOREKSI}}` | Same, correction standards only (`role: "standard"`) | |
 | `{{INSTRUMEN_ENV}}` | Same, environment recorders only (`role: "environment"`, e.g. thermohygrometer) | `N/A` when none |
 | `{{STD_LIST}}` | Comma-joined standard nomet numbers | |
@@ -175,14 +180,38 @@ enough. A joined token such as `{{R1_STD_RAW}}` never truncates.
 ## 4. Fill behaviour
 
 - Only tokens present in the template are filled.
-- A token with no value stays as `{{TOKEN}}` and is listed in
-  `leftover_tokens` plus a warning. Ask the user for the value or tell them to
-  remove the token.
+- A token with no value is left in the PDF as literal `\texttt`-escaped text,
+  listed in `leftover_tokens`, and accompanied by a warning. Ask the user for
+  the value or tell them to remove the token.
 - No row, column, or section is added to a custom template. Fields the user did
   not design stay absent.
-- A DOCX with no placeholders is copied unchanged, apart from the PDF export.
+- A `.tex` with no placeholders is compiled as-is (LaTeX comments are stripped
+  before parsing).
 - The base template fits 10 points and 3 standard raw slots per row. A custom
   template can use more slots: `S1`..`S10`, `U1`..`U10`, `RAW1`..`RAW10`.
+- Fixed table rows are auto-trimmed when each row is on its own source line: a
+  line whose `R#` (or profile group) placeholders all point past their count is
+  dropped. For multi-line LaTeX tables or generated rows, use a row block.
+
+### Repeating table rows
+
+Wrap one table row in `[[ROWS_BEGIN]]` / `[[ROWS_END]]` and write it with `R1_`
+tokens:
+
+```latex
+[[ROWS_BEGIN]]
+{{R1_NO}} & {{R1_SP}} & {{R1_UUT}} & {{R1_RES}} \\
+\hline
+[[ROWS_END]]
+```
+
+The renderer copies the enclosed block once per point in the current section,
+rewriting `R1_` to `R2_`, `R3_`, etc., so the block generates exactly the needed
+rows. For a profile row group, name the group in the marker with its trailing
+underscore, for example `[[ROWS_BEGIN:SEC_]]` with `{{SEC_1_SP}}` and
+`{{SEC_1_DEV}}`; the row count comes from `result.profile_row_groups`. If the
+count is zero, the block is removed. Put each marker on its own line, outside
+LaTeX comments. The base template uses row blocks on both pages.
 
 ## 5. Multi-section tokens
 
@@ -216,11 +245,11 @@ compatibility, but a multi-section template should always use the prefix.
 
 ### Repeating one block
 
-DOCX has no loop, so without help the template needs one block per section.
-Wrap one block in markers and the renderer repeats it for the number of
-sections in the input. A template may contain several marker-delimited blocks
-(for example one on the certificate page and one on the raw-data page); each
-block is repeated for every section.
+A plain LaTeX document has no template loop, so without markers the template
+needs one block per section. Wrap one block in markers and the renderer repeats
+it for the number of sections in the input. A template may contain several
+marker-delimited blocks (for example one on the certificate page and one on the
+raw-data page); each block is repeated for every section.
 
 ```text
 [[SECTION_BEGIN]]
@@ -230,22 +259,23 @@ block is repeated for every section.
 [[SECTION_END]]
 ```
 
-- Put each marker on its own paragraph, at body level. Every
+- Put each marker on its own line in the body, outside LaTeX comments. Every
   `[[SECTION_BEGIN]]` needs a matching `[[SECTION_END]]`.
 - Write every block with `S1_` tokens only. The renderer copies each block for
-  sections 2..N and rewrites the prefix.
-- Clones start on a new page: the first paragraph of each clone after section 1
-  gets `pageBreakBefore`. Start a block with a heading paragraph so the break
-  lands cleanly.
+  sections 2..N and rewrites the prefix. Bare row tokens such as
+  `{{R1_PCTERR}}` inside a block are treated as section-local and get the same
+  `S1_`, `S2_`, ... prefix.
+- Clones after section 1 are preceded by `\clearpage`, so each section starts
+  on a new page.
 - Markers are removed from the output.
 - Rows with `S#_R#` tokens beyond that section's point count are removed, so
   one 10-row table works for any number of points.
 - Without markers, manual blocks are still filled as written. A section with no
   block leaves `S#_` tokens behind.
 
-The base template holds one section. For multiple sections, use a custom DOCX
-with markers (or manual blocks), or render a single section with
-`--section <id>`.
+The base template holds one section. For multiple sections, use a custom
+LaTeX `.tex` template with markers (or manual blocks), or render a single
+section with `--section <id>`.
 
 ## 6. Minimal recipes
 

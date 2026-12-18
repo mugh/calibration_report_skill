@@ -1,16 +1,16 @@
 {
   "name": "calibration_report_skill",
-  "version": "0.3.0",
+  "version": "0.6.1",
   "approved_by": "Mughni Yumashar",
-  "approved_at": "2026-12-17",
-  "note": "Release 0.3.0: preflight gate, XML token reader, accreditation logo scope rule",
+  "approved_at": "2026-12-18",
+  "note": "Release 0.6.1: instrument list renders one standard per line (LaTeX newline) instead of pipe separator; docs updated",
   "files": {
-    "VERSION": "d915cc95d6ca8f47ae297713ed46d4e5c5d99ddd29fc3c61e263bdf305f2b5b0",
-    "scripts/compute.py": "b7c3331e536effec8c9792026ef07d8a2c4af1a695124d8b10012193560fe559",
-    "scripts/render.py": "a8dd082a13a60c26d0d827788a0267d88fd70ff4b9fbfc94a57088dac10d8bad",
-    "scripts/calc.py": "ee9f0046fcd319d4be0610dad0557a7b6ff79cd2b55f8a9c81e5753a143970d6",
-    "scripts/preflight.py": "e334c9b62fe878e7384afcb87f3b0d61e8b442745c561acfd656ec1ae1d72316",
-    "assets/base_template.docx": "c6a3e8ea0cbe23dce3819038b9b82521066cbead66ddc33527e9f96a4a89c9da",
+    "VERSION": "87b241b275c591694846560e9879f50c9da3150f854efdabd782c539772f3033",
+    "scripts/compute.py": "6416894372214967fb990b32655be9c740ac147a1b541a394c543b98d4f92556",
+    "scripts/render.py": "608b595833efccecd8a551d7de98143ce22e7db9fb89a7beeb5136a788f0f3c8",
+    "scripts/calc.py": "158931287caaecb7a3cfa63e6d92098584e985d80d052cb15e5462eff251a0eb",
+    "scripts/preflight.py": "7f672bfc48beb0897b1e0a38db11c1004d5eaef5636cc1ec1f9d3f4a3b2017a9",
+    "assets/base_template.tex": "9499f3d5d0a9095aa0da92a1dbc523c321b401658430e9ac4236a629f0aeccd7",
     "assets/logo_iso17025.png": "f08d40fcebd50ed24fa3ba9b3c31a8d2917383fa5ebbc20de7b5e15acdde6030"
   }
 }
