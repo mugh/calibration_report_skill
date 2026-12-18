@@ -43,10 +43,6 @@ ROWS_BLOCK_RE = re.compile(
     r"\[\[ROWS_BEGIN(?::([A-Za-z0-9_]+))?\]\](.*?)\[\[ROWS_END\]\]",
     re.S,
 )
-INCLUDE_RE = re.compile(
-    r"\\includegraphics\s*(?:\[[^\]]*\])?\s*\{([^{}]+)\}"
-)
-
 
 # ---------------------------------------------------------------- format
 
@@ -397,6 +393,7 @@ def build_values(data, result):
         "UUT_NO_CERT": (
             uut.get("no_cer") or uut.get("no_cert") or "-"
         ),
+        "LOGO": "",
     }
     values.update(env_tokens(result.get("environment", {}), unit))
     values.update(result.get("profile_tokens") or {})
@@ -684,79 +681,62 @@ def escape_leftover_tokens(text):
     return TOKEN_RE.sub(replace, text)
 
 
-def apply_logo_policy(text, template_path, result, data):
-    """Remove the accreditation logo when in-scope setpoints are <= 50%.
+def _resolve_logo_asset(logo_file):
+    """Resolve a logo filename to the assets folder (or explicit absolute path)."""
+    raw = str(logo_file or "").strip()
+    if not raw:
+        raw = "logo_iso17025.png"
+    if os.path.isabs(raw) and os.path.isfile(raw):
+        return os.path.abspath(raw), "absolute"
+    asset_path = os.path.join(ROOT, "assets", os.path.basename(raw))
+    if os.path.isfile(asset_path):
+        return os.path.abspath(asset_path), "assets"
+    return None, None
 
-    A logo is detected by standardized filename (default
-    ``logo_iso17025.png``; ``logo_iso17025*.png`` accepted) or identical bytes
-    to the reusable asset, either as an absolute path or relative to the
-    template folder. Matching ``\\includegraphics`` commands are removed.
+
+def prepare_logo(text, template_path, result, data):
+    """Build the ``{{LOGO}}`` value from the asset folder.
+
+    The logo asset is resolved from ``assets/`` (default
+    ``assets/logo_iso17025.png``; override with ``logo_file`` or
+    ``lab.logo_file``).  When ``accreditation.show_logo`` is true the
+    placeholder expands to ``\\includegraphics[width=<logo_width>]{<asset>}``
+    and the asset is copied into the compile work directory.  Otherwise the
+    placeholder expands to an empty string.
     """
     accreditation = result.get("accreditation") or {}
-    logo_file = str(
+    raw_logo = str(
         accreditation.get("logo_file")
         or data.get("logo_file")
         or (data.get("lab") or {}).get("logo_file")
         or "logo_iso17025.png"
     )
     show_logo = bool(accreditation.get("show_logo"))
-    logo_base = os.path.basename(logo_file).lower()
-    logo_stem = os.path.splitext(logo_base)[0]
-    ref_path = (
-        logo_file
-        if os.path.isabs(logo_file)
-        else os.path.join(ROOT, "assets", os.path.basename(logo_file))
+    logo_base = os.path.basename(raw_logo).lower()
+    logo_path, logo_source = _resolve_logo_asset(raw_logo)
+    uses_logo_token = bool(
+        re.search(r"\{\{(?:S\d+_)?LOGO\}\}", text)
     )
-    ref_bytes = None
-    if os.path.isfile(ref_path):
-        with open(ref_path, "rb") as handle:
-            ref_bytes = handle.read()
-
-    template_dir = os.path.dirname(os.path.abspath(template_path))
     info = {
         "logo_file": logo_base,
-        "logo_source": None,
+        "logo_source": logo_source,
+        "logo_token": uses_logo_token,
         "show_logo": show_logo,
-        "logo_found": False,
-        "logo_hidden": False,
-        "other_images": [],
+        "logo_found": bool(logo_path) if uses_logo_token else False,
+        "logo_hidden": bool(uses_logo_token and not show_logo and logo_path),
     }
-    spans = []
-    other_images = set()
-    for match in INCLUDE_RE.finditer(text):
-        arg = match.group(1).strip()
-        base = os.path.basename(arg).lower()
-        found = None
-        if base == logo_base or (
-            base.startswith(logo_stem) and base.endswith(".png")
-        ):
-            found = "filename"
-        elif ref_bytes is not None:
-            candidate = (
-                arg if os.path.isabs(arg) else os.path.join(template_dir, arg)
-            )
-            try:
-                with open(candidate, "rb") as handle:
-                    if handle.read() == ref_bytes:
-                        found = "reference_asset"
-            except OSError:
-                pass
-        if found:
-            spans.append((match.start(), match.end()))
-            if info["logo_source"] != "filename":
-                info["logo_source"] = found
-        else:
-            other_images.add(base)
-
-    info["logo_found"] = bool(spans)
-    info["other_images"] = sorted(other_images)
-    if show_logo or not spans:
-        return text, info
-
-    for start, end in reversed(spans):
-        text = text[:start] + text[end:]
-    info["logo_hidden"] = True
-    return text, info
+    logo_latex = ""
+    extra_assets = {}
+    if uses_logo_token and show_logo and logo_path:
+        dest_name = os.path.basename(logo_path)
+        width = str(
+            data.get("logo_width")
+            or accreditation.get("logo_width")
+            or "4.2cm"
+        ).strip() or "4.2cm"
+        extra_assets[dest_name] = logo_path
+        logo_latex = f"\\includegraphics[width={width}]{{{dest_name}}}"
+    return text, info, logo_latex, extra_assets
 
 
 def find_tectonic():
@@ -805,7 +785,7 @@ def latex_error_lines(log, stderr):
     return errors[:12]
 
 
-def compile_latex(template_path, source, pdf_path):
+def compile_latex(template_path, source, pdf_path, extra_assets=None):
     tectonic = find_tectonic()
     template_path = os.path.abspath(template_path)
     template_dir = os.path.dirname(template_path)
@@ -817,6 +797,11 @@ def compile_latex(template_path, source, pdf_path):
             ".DS_Store",
         )
         shutil.copytree(template_dir, work_dir, dirs_exist_ok=True, ignore=ignore)
+        for dest_name, source_path in (extra_assets or {}).items():
+            safe_name = os.path.basename(str(dest_name))
+            if not safe_name:
+                continue
+            shutil.copyfile(source_path, os.path.join(work_dir, safe_name))
         tex_name = os.path.basename(template_path)
         tex_path = os.path.join(work_dir, tex_name)
         with open(tex_path, "w", encoding="utf-8") as handle:
@@ -871,14 +856,21 @@ def render_document(template_path, values, limits, group_limits, section_count,
         )
     source = load_template(template_path)
     text, expanded = expand_sections_tex(source, section_count)
-    text, logo_info = apply_logo_policy(text, template_path, result, data)
+    text, logo_info, logo_latex, extra_assets = prepare_logo(
+        text, template_path, result, data
+    )
+    for token in set(TOKEN_RE.findall(text)):
+        if token == "LOGO" or re.fullmatch(r"S\d+_LOGO", token):
+            values[token] = logo_latex
     text = expand_rows_tex(text, limits, group_limits)
     text = trim_latex_rows(text, limits, group_limits)
     template_tokens = set(TOKEN_RE.findall(text))
     filled = fill_tokens(text, values)
     leftover = sorted(set(TOKEN_RE.findall(filled)))
     filled = escape_leftover_tokens(filled)
-    latex_info = compile_latex(template_path, filled, pdf_path)
+    latex_info = compile_latex(
+        template_path, filled, pdf_path, extra_assets=extra_assets
+    )
     return {
         "leftover": leftover,
         "template_tokens": template_tokens,
@@ -1032,7 +1024,7 @@ def render_multi(args, data, result, common, sections, pdf_path):
         for section_result in section_results
     }
     if len(resolutions) > 1:
-        values["RESOLUSI"] = "Per bagian"
+        values["RESOLUSI"] = "Per section"
 
     source = load_template(args.template)
     expanded_text, expanded = expand_sections_tex(source, len(sections))
@@ -1054,12 +1046,10 @@ def render_multi(args, data, result, common, sections, pdf_path):
     )
     warnings = []
     logo_info = rendered["logo"]
-    if (not logo_info["show_logo"] and not logo_info["logo_found"]
-            and logo_info["other_images"]):
+    if logo_info.get("logo_token") and logo_info["show_logo"] and not logo_info["logo_found"]:
         warnings.append(
-            f"Logo file {logo_info['logo_file']!r} not found in template; "
-            f"other images: {', '.join(logo_info['other_images'])}. "
-            "Logo visibility rule was not applied; standardize the logo filename."
+            f"Logo asset {logo_info['logo_file']!r} not found in assets/; "
+            "the {{LOGO}} placeholder was left empty."
         )
     if not expanded and len(sections) > 1:
         warnings.append(
@@ -1203,12 +1193,10 @@ def main():
     prefix = "S1_" if expanded else ""
     warnings = []
     logo_info = rendered["logo"]
-    if (not logo_info["show_logo"] and not logo_info["logo_found"]
-            and logo_info["other_images"]):
+    if logo_info.get("logo_token") and logo_info["show_logo"] and not logo_info["logo_found"]:
         warnings.append(
-            f"Logo file {logo_info['logo_file']!r} not found in template; "
-            f"other images: {', '.join(logo_info['other_images'])}. "
-            "Logo visibility rule was not applied; standardize the logo filename."
+            f"Logo asset {logo_info['logo_file']!r} not found in assets/; "
+            "the {{LOGO}} placeholder was left empty."
         )
     template_tokens = rendered["template_tokens"]
     warnings.extend(check_raw_warnings(

@@ -75,31 +75,31 @@
 {\footnotesize {{DOC_NO}}\par}
 
 \newpage
-{\centering\fontsize{11pt}{13pt}\selectfont\textbf{REKAMAN DATA MENTAH KALIBRASI}\par}
+{\centering\fontsize{11pt}{13pt}\selectfont\textbf{CALIBRATION RAW DATA RECORD}\par}
 \vspace{4pt}
 
 \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{3.1cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{3.0cm}|>{\raggedright\arraybackslash}X|}
 \hline
-\textbf{Tanggal terima} & {{TGL_TERIMA}} & \textbf{Pembuat} & {{MEREK}} \\ \hline
-\textbf{Nama Perusahaan} & {{PELANGGAN}} & \textbf{Type / Model} & {{TIPE}} \\ \hline
-\textbf{Alamat} & {{ALAMAT}} & \textbf{Nomor Seri} & {{SN}} \\ \hline
-\textbf{Nama Alat} & {{NAMA}} & \textbf{Kapasitas} & {{RANGE}} \\ \hline
-\textbf{Prosedur Kalibrasi} & {{PROSEDUR}} & \textbf{Resolusi} & {{RESOLUSI}} \\ \hline
-\textbf{Temperatur Ruangan} & {{SUHU}} & \textbf{Kelembaban} & {{RH}} \\ \hline
-\textbf{Nomor Metrologi} & {{NOMET}} & \textbf{Kalibrator} & {{STD_LIST}} \\ \hline
+\textbf{Date received} & {{TGL_TERIMA}} & \textbf{Manufacturer} & {{MEREK}} \\ \hline
+\textbf{Company Name} & {{PELANGGAN}} & \textbf{Type / Model} & {{TIPE}} \\ \hline
+\textbf{Address} & {{ALAMAT}} & \textbf{Serial Number} & {{SN}} \\ \hline
+\textbf{Instrument Name} & {{NAMA}} & \textbf{Range} & {{RANGE}} \\ \hline
+\textbf{Calibration Procedure} & {{PROSEDUR}} & \textbf{Resolution} & {{RESOLUSI}} \\ \hline
+\textbf{Room Temperature} & {{SUHU}} & \textbf{Humidity} & {{RH}} \\ \hline
+\textbf{Nomet} & {{NOMET}} & \textbf{Calibrator} & {{STD_LIST}} \\ \hline
 \end{tabularx}
 
 \vspace{6pt}
 \begin{tabularx}{\textwidth}{|>{\centering\arraybackslash}p{0.8cm}|>{\centering\arraybackslash}p{1.8cm}|>{\centering\arraybackslash}X|>{\centering\arraybackslash}p{1.7cm}|>{\centering\arraybackslash}p{2.1cm}|>{\centering\arraybackslash}p{2.1cm}|>{\centering\arraybackslash}p{2.1cm}|}
 \hline
-\textbf{No} & \textbf{Set Point} & \textbf{Alat} & \textbf{Resolusi} & \textbf{Standard 1} & \textbf{Standard 2} & \textbf{Standard 3} \\ \hline
+\textbf{No} & \textbf{Set Point} & \textbf{Instrument} & \textbf{Resolution} & \textbf{Standard 1} & \textbf{Standard 2} & \textbf{Standard 3} \\ \hline
 [[ROWS_BEGIN]]
 {{R1_NO}} & {{R1_SP}} & {{R1_UUT_RAW}} & {{R1_RESO}} & {{R1_S1}} & {{R1_S2}} & {{R1_S3}} \\ \hline
 [[ROWS_END]]
 \end{tabularx}
 
 \vspace{6pt}
-\textbf{Kalibrator Yang Dipergunakan :}
+\textbf{Calibrators Used:}
 
 {{INSTRUMEN}}
 
@@ -111,9 +111,9 @@
 \vspace{8pt}
 \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}X|>{\centering\arraybackslash}X|}
 \hline
-\textbf{Dikalibrasi Oleh :} & \\ \hline
-Nama & {{TEKNISI}} \\ \hline
-Paraf & \rule{0pt}{1.2cm} \\ \hline
+\textbf{Calibrated By:} & \\ \hline
+Name & {{TEKNISI}} \\ \hline
+Signature & \rule{0pt}{1.2cm} \\ \hline
 \end{tabularx}
 
 \end{document}

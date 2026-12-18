@@ -3,7 +3,7 @@
   "profile": "general",
   "variant": "default",
   "template_sha256": "6fbab3ed6d1bccda32b99fb1d46d19d0c4b12854d2813bd2d33b77b270f003ff",
-  "suggested_sha256": "b823d39546a00d9ee9ee08feed37f085efda1c82fb956179631df6b25bb4fc55",
+  "suggested_sha256": "ad43e5c2076ea4a147e137f34e7f30e2fae8c8c06f8813db2c1ae0845defdba7",
   "tokens": [
     "ALAMAT",
     "APPROVER",
@@ -66,10 +66,10 @@
     "uses_section_tokens": false,
     "needs_multi_section": false
   },
-  "checker_version": "0.7.1",
-  "checked_by": "template.py 0.7.1",
+  "checker_version": "0.7.2",
+  "checked_by": "template.py 0.7.2",
   "checked_at": "2026-12-19",
   "approved_by": "Mughni Yumashar",
   "approved_at": "2026-12-19",
-  "note": "Release 0.7.1: skeleton input.suggested.txt and profile default template binding"
+  "note": "Release 0.7.2: English outputs, LOGO placeholder from assets folder, remove legacy logo detection"
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline unit/integration tests for laporan-kalibrasi 0.7.0.
+"""Offline unit/integration tests for laporan-kalibrasi 0.7.2.
 
 Run from the skill root:
     python tests/run_tests.py
@@ -560,20 +560,20 @@ class TemplateRegistryTests(unittest.TestCase):
         path = self._write("skel-general", tr.generic_template("general"))
         text = tr.suggested_txt(path, template_id="skel-general")
         lines = text.splitlines()
-        self.assertTrue(lines[0].startswith("# Panduan isian TXT"))
+        self.assertTrue(lines[0].startswith("# TXT input guide"))
         self.assertTrue(all(len(line) <= 90 for line in lines), max(len(l) for l in lines))
         self.assertIn("profile: general", text)
         self.assertIn("result_mode: deviation", text)
-        self.assertIn("[G <nama batch>]", text)
-        self.assertIn("[T <id alat>]", text)
-        self.assertIn("[S <nama fungsi>]", text)
+        self.assertIn("[G <batch name>]", text)
+        self.assertIn("[T <tool id>]", text)
+        self.assertIn("[S <section name>]", text)
         self.assertIn("sp inst std1 std2", text)
-        self.assertIn("<isi> <isi> <isi> <isi>", text)
-        self.assertIn("<isi>", text)
+        self.assertIn("<value> <value> <value> <value>", text)
+        self.assertIn("<value>", text)
         self.assertNotIn('"nomet"', text)
         self.assertNotIn("[{", text)
-        self.assertIn("# Opsional", text)
-        self.assertEqual(text.count("res: <isi>"), 1)
+        self.assertIn("# Optional keys", text)
+        self.assertEqual(text.count("resolution: <value>"), 1)
 
         # Time profile guide uses structured points, not a raw table.
         time_path = self._write("skel-time", tr.generic_template("time"))
@@ -581,16 +581,16 @@ class TemplateRegistryTests(unittest.TestCase):
         self.assertIn("profile: time", time_text)
         self.assertIn("unit: s", time_text)
         self.assertIn("presentation: count_up", time_text)
-        self.assertIn("points: <isi>", time_text)
-        self.assertIn("display_setpoints: <isi>", time_text)
+        self.assertIn("points: <value>", time_text)
+        self.assertIn("display_setpoints: <value>", time_text)
         self.assertNotIn("sp inst std1 std2", time_text)
 
         # Base template is single-section: table directly under [T].
         base_text = tr.suggested_txt(tr.BASE_TEMPLATE, profile="general")
-        self.assertNotIn("[S <nama fungsi>]", base_text)
+        self.assertNotIn("[S <section name>]", base_text)
         self.assertIn("sp inst std1 std2", base_text)
-        self.assertIn("nama: <isi>", base_text)
-        self.assertIn("tgl: <isi>", base_text)
+        self.assertIn("name: <value>", base_text)
+        self.assertIn("calibration_date: <value>", base_text)
 
     def test_preview_marking_and_cache(self):
         path = self._write(
@@ -642,6 +642,40 @@ class TemplateRegistryTests(unittest.TestCase):
             self.assertTrue(second["cached"])
             third = tr.preview_template("prev-one", force=True)
             self.assertFalse(third["cached"])
+
+    def test_logo_placeholder_asset_and_policy(self):
+        spec = tr.profile_spec("general")
+        self.assertEqual(tr.token_kind("LOGO", spec)[0], "scalar")
+        self.assertEqual(tr.token_kind("S1_LOGO", spec)[0], "section_scalar")
+        template = os.path.join(self.tmp, "logo.tex")
+        with open(template, "w", encoding="utf-8") as handle:
+            handle.write("\\documentclass{article}\\begin{document}{{LOGO}}\\end{document}\n")
+        source = "\\documentclass{article}\\begin{document}{{LOGO}}\\end{document}\n"
+        shown = {
+            "accreditation": {
+                "show_logo": True, "logo_file": "logo_iso17025.png",
+            }
+        }
+        text, info, latex, assets = render.prepare_logo(
+            source, template, shown, {"logo_width": "3cm"}
+        )
+        self.assertIn("\\includegraphics[width=3cm]{logo_iso17025.png}", latex)
+        self.assertIn("logo_iso17025.png", assets)
+        self.assertTrue(info["logo_token"])
+        self.assertTrue(info["logo_found"])
+        self.assertFalse(info["logo_hidden"])
+        hidden = {
+            "accreditation": {
+                "show_logo": False, "logo_file": "logo_iso17025.png",
+            }
+        }
+        _, info_hidden, latex_hidden, assets_hidden = render.prepare_logo(
+            source, template, hidden, {}
+        )
+        self.assertEqual(latex_hidden, "")
+        self.assertEqual(assets_hidden, {})
+        self.assertTrue(info_hidden["logo_hidden"])
+        self.assertTrue(info_hidden["logo_found"])
 
     def test_preflight_txt_hints(self):
         text = """

@@ -1,19 +1,19 @@
 {
   "name": "calibration_report_skill",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "approved_by": "Mughni Yumashar",
   "approved_at": "2026-12-19",
-  "note": "Release 0.7.1: fill-in input.suggested.txt skeleton, profile default template binding, multiline JSON TXT, unused code cleanup",
+  "note": "Release 0.7.2: English user-facing outputs, {{LOGO}} placeholder from assets folder, remove legacy logo detection",
   "files": {
-    "VERSION": "902311c7bb38fa1658ff403def6158ee7378fe9d6e2e284fa1c38735c31bd30b",
+    "VERSION": "d0176718bd214ce8474c06ed61c395ca113fdfc2acdd86d9aa9933b40d9b561e",
     "scripts/compute.py": "e2a97398dbef0c3cec3ec76683c3b4bb5402c0c0935b5bced0c30c405a96e365",
-    "scripts/render.py": "2edcf0aacd513896314b73385add17dd1e032bab7295815235552ce37b1022bc",
-    "scripts/calc.py": "6f6a85ddc14aac6ec777473a42caea86edbb15cc3bf24350a8b83dcc290bd2dd",
-    "scripts/preflight.py": "9fefe0347eaf06c242d4fa7843264214d8ad62106363fb304efc810dd5ccf9d4",
-    "scripts/txt_input.py": "062d7070c5c68aa6102b9f41ddce73b3c6e1ca02df9c1a0b89a92325df962c96",
+    "scripts/render.py": "1b79028c8908cbc8cfa25279f33611efee32cc2815b200afe2c43c6bda2023a7",
+    "scripts/calc.py": "c60c30628a5f3c69dc0ee1f92f7ca31ab9447290130d5936529d8f6df7bc0402",
+    "scripts/preflight.py": "f73fc15834c2be70ba7b1a4724b66da5400fa179237bbec1b54b6b9381aff405",
+    "scripts/txt_input.py": "d5b3ce4fbe0a96ead7adfbe7e29dde991f68ed0bbde388d9d197378dac495a88",
     "scripts/template.py": "801eb0e66184438e04021bf7aa591340807d0c2d6a8a1a021c21522c670ece38",
-    "scripts/template_registry.py": "3545aedda4011999653740ccfab3549fff2b048e08a14b3362ec6d350ac15249",
-    "assets/base_template.tex": "9499f3d5d0a9095aa0da92a1dbc523c321b401658430e9ac4236a629f0aeccd7",
+    "scripts/template_registry.py": "53da1ea2f1609a6718e4d901d88f32b940900f6737027b55ccfee30fa4bb7470",
+    "assets/base_template.tex": "6951695c136d24414f3357fe18ac3f58a10a15141f2db782482a65b042c2e4b3",
     "assets/logo_iso17025.png": "f08d40fcebd50ed24fa3ba9b3c31a8d2917383fa5ebbc20de7b5e15acdde6030"
   }
 }

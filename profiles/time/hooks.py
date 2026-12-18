@@ -478,14 +478,14 @@ def calc(data, result, manifest):
     uut = data.get("uut") or {}
     points_in = data.get("points") or []
 
-    blocks.append({"type": "heading", "text": "1. INFORMASI ALAT"})
+    blocks.append({"type": "heading", "text": "1. INSTRUMENT INFORMATION"})
     info_lines = [
-        f"Nomet: {uut.get('nomet', '-')}   |   Nama: {uut.get('nama', '-')}   |   "
-        f"Merek: {uut.get('merek', '-')}   |   Tipe: {uut.get('tipe', '-')}",
+        f"Nomet: {uut.get('nomet', '-')}   |   Name: {uut.get('nama', '-')}   |   "
+        f"Manufacturer: {uut.get('merek', '-')}   |   Type: {uut.get('tipe', '-')}",
         f"Serial Number: {uut.get('sn', '-')}   |   Range: {uut.get('range', '-')}   |   "
-        f"Resolusi: {_num(uut.get('resolusi'))} s   |   Prosedur: "
+        f"Resolution: {_num(uut.get('resolusi'))} s   |   Procedure: "
         f"{((data.get('lab') or {}).get('procedure') or '-')}",
-        f"No. Sertifikat Laporan: "
+        f"Report Certificate No.: "
         f"{data.get('cert_no') or (data.get('lab') or {}).get('cert_no') or '-'}",
     ]
     for line in info_lines:
@@ -502,13 +502,13 @@ def calc(data, result, manifest):
 
     blocks.append({
         "type": "heading",
-        "text": "2. DATA MENTAH DAN PERHITUNGAN KOREKSI",
+        "text": "2. RAW DATA AND CORRECTION CALCULATION",
     })
     blocks.append({
         "type": "para",
         "italic": True,
         "text": (
-            "F_eff = F + koreksi counter timer + koreksi frequency generator; "
+            "F_eff = F + counter timer correction + frequency generator correction; "
             "C_time = 1/F_eff - 1/F; D_std_corr = D_std + C_time; "
             "delta_t = D_uut - D_std_corr; relative = delta_t / setpoint nominal."
         ),
@@ -523,7 +523,7 @@ def calc(data, result, manifest):
             "type": "para", "bold": True,
             "spaceBefore": "6pt",
             "text": (
-                f"2.{idx} Titik {idx} - Set point {_num(point.get('setpoint'))} s; "
+                f"2.{idx} Point {idx} - Set point {_num(point.get('setpoint'))} s; "
                 f"F = {_num(point.get('frequency'))} Hz"
             ),
         })
@@ -531,7 +531,7 @@ def calc(data, result, manifest):
             blocks.append({
                 "type": "para",
                 "text": (
-                    f"Koreksi {corr.get('function', '-')} ({corr.get('nomet', '-')}): "
+                    f"Correction {corr.get('function', '-')} ({corr.get('nomet', '-')}): "
                     f"{_num(corr.get('value'), 10)} Hz"
                 ),
             })
@@ -559,13 +559,13 @@ def calc(data, result, manifest):
                     end = float(pair.get("end"))
                     parts.append(
                         f"start {_num(start)} s, end {_num(end)} s, "
-                        f"durasi {_num(end - start)} s"
+                        f"duration {_num(end - start)} s"
                     )
                 except (TypeError, ValueError):
                     parts.append(str(pair))
             blocks.append({
                 "type": "para",
-                "text": f"Data mentah {label}: " + ("; ".join(parts) or "-"),
+                "text": f"Raw data {label}: " + ("; ".join(parts) or "-"),
             })
         blocks.append({
             "type": "para",
@@ -602,30 +602,30 @@ def calc(data, result, manifest):
         })
         relative = point.get("relative_accuracy") or 0.0
         for key, label, factor in (
-            ("second", "detik", 1.0),
-            ("minute", "menit", 60.0),
-            ("hour", "jam", 3600.0),
+            ("second", "seconds", 1.0),
+            ("minute", "minutes", 60.0),
+            ("hour", "hours", 3600.0),
         ):
             for sp in groups.get(key) or []:
                 seconds = float(sp) * factor
                 blocks.append({
                     "type": "para",
                     "text": (
-                        f"Deviasi setpoint {_num(sp)} {label} = relative x "
+                        f"Setpoint deviation {_num(sp)} {label} = relative x "
                         f"{_num(seconds)} s = {_num(relative * seconds, 8)} s"
                     ),
                 })
 
     blocks.append({
         "type": "heading",
-        "text": "3. PERHITUNGAN UNCERTAINTY",
+        "text": "3. UNCERTAINTY CALCULATION",
     })
     for point in result.get("points") or []:
         idx = point.get("index", "-")
         blocks.append({
             "type": "para", "bold": True, "spaceBefore": "6pt",
             "text": (
-                f"3.{idx} Titik {idx} - Set point "
+                f"3.{idx} Point {idx} - Set point "
                 f"{_num(point.get('setpoint'))} s"
             ),
         })
@@ -666,11 +666,11 @@ def calc(data, result, manifest):
     if env:
         blocks.append({
             "type": "heading",
-            "text": "4. KETIDAKPASTIAN LINGKUNGAN (TERPISAH)",
+            "text": "4. ENVIRONMENTAL UNCERTAINTY (SEPARATE)",
         })
         blocks.append({
             "type": "para", "italic": True,
-            "text": "Budget lingkungan tidak ditambahkan ke u_c kalibrasi.",
+            "text": "Environmental budget is not added to calibration u_c.",
         })
         for key in ("temperature", "humidity"):
             block = env.get(key)

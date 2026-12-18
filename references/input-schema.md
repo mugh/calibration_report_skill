@@ -11,6 +11,8 @@ compute/render ignore it. JSON input remains fully supported without `_txt`.
 | Field | Type | Notes |
 |---|---|---|
 | `profile` | string | `general` (default) or a profile name under `profiles/<name>/`. See `references/profile-contract.md`. |
+| `template` | string | Optional. Registry template id or path for this report; must belong to the active profile. Overrides the profile default when `--template` is not passed; see `references/profile-contract.md`. |
+| `presentation` | string | Optional profile presentation variant (for example `count_up` / `timing_accuracy` for `time`); selects the variant template when registered. |
 | `uut` | object | Instrument being calibrated. |
 | `standards` | array | Standards and environment recorders. |
 | `points` | array | One object per setpoint. Legacy flat input: use one `sections` entry instead for multi-function work. |
@@ -30,7 +32,8 @@ compute/render ignore it. JSON input remains fully supported without `_txt`.
 | `barometer` | string | Display value, default `N/A`. |
 | `gravitation` | string | Display value, default `N/A`. |
 | `footnote` | string | Extra note for page 1. A scope footnote is appended automatically when the logo is shown and some points are out of scope. |
-| `logo_file` | string | Optional. Accreditation logo PNG name, default `logo_iso17025.png` (any `logo_iso17025*.png` accepted). Detection also matches identical bytes to the reusable asset `assets/logo_iso17025.png`; `lab.logo_file` is also accepted. Templates are user input and are not modified. |
+| `logo_file` | string | Optional. Accreditation logo asset file name under `assets/` (or absolute path); default `logo_iso17025.png` -> `assets/logo_iso17025.png`. `lab.logo_file` is also accepted. Templates place the logo with the `{{LOGO}}` placeholder; not a LaTeX file rewrite. |
+| `logo_width` | string | Optional. LaTeX width for `{{LOGO}}`, default `4.2cm` (for example `3cm`). |
 | `lab` | object | `procedure`, `doc_no`, `accreditation`, `cert_no`. |
 | `options` | object | `skip_blocked_points` (bool). |
 
@@ -251,13 +254,16 @@ no CMC.
 A point is **in accreditation scope** when `cmc` has a range covering its
 setpoint (`in_scope: true` in result JSON). Across the whole report, the
 accreditation logo is kept only when `in_scope_points / total_points > 0.5`
-(strictly more than 50%); otherwise the logo (`logo_iso17025.png`) is removed
-from the compiled LaTeX document (`\includegraphics` spans for the logo are
-dropped) and no rows are marked. When the logo is shown and some
-points are out of scope, those rows get `* ` prepended to `R#_SP` /
+(strictly more than 50%); otherwise `{{LOGO}}` expands to an empty string (the
+logo asset is not emitted) and no rows are marked. When the logo is shown and
+some points are out of scope, those rows get `* ` prepended to `R#_SP` /
 `S#_R#_SP` (for example `* 40`) and the scope footnote is added. Result JSON
 exposes `accreditation: {logo_file, total_points, in_scope_points,
 out_of_scope_points, ratio, threshold, show_logo}` per report and per section.
+The logo asset is resolved from `assets/` (`assets/logo_iso17025.png` by
+default, or `logo_file`/`lab.logo_file`); templates place it with the
+`{{LOGO}}` placeholder (`logo_width` defaults to `4.2cm`). Templates must
+use `{{LOGO}}`; direct `\includegraphics` of a logo is not auto-hidden.
 
 ## environment
 
@@ -480,7 +486,7 @@ Sections: instrument information, raw readings, result calculation
 shows `ui`, its unit, `c_template`, effective `c`, `c * ui`, `u_c`, `nu_eff`,
 `k`, `U` computed, CMC, and `U` report. It is calculation evidence only: no
 tolerance, no PASS/FAIL, no conformity conclusion. The summary table column
-Faktor Konversi holds the conversion factor when conversion is active, else
+Conversion Factor holds the conversion factor when conversion is active, else
 `-`. A multi-section input produces one calculation document with one block per
 section, plus the common instrument and standard information. It is an internal
 review document, not a certificate, and it is only built when `result.ok` is

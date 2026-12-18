@@ -186,7 +186,7 @@ Template binding in `profile.json`:
   `template.py sync`.
 - `input.suggested.txt` is a fill-in TXT guide generated from the template's
   tokens plus the profile's defaults/tokens: required keys, scope
-  global/`[G]`/`[T]`/`[S]`, table column pattern, defaults, and `<isi>`
+  global/`[G]`/`[T]`/`[S]`, table column pattern, defaults, and `<value>`
   placeholders. It is not parsed or computed by `template.py check`.
 - `tests/input.example.json` (or the first `tests/*.json` sample) is the
   valid sample used by `profile_check.py` and by `template.py check`/`preview`

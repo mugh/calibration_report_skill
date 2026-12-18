@@ -343,7 +343,7 @@ def build_calc(data, result):
         result_dec = uut_dec or raw_std_dec or 2
 
     result_mode = result.get("result_mode", "deviation")
-    result_label = "Koreksi" if result_mode == "correction" else "Deviasi"
+    result_label = "Correction" if result_mode == "correction" else "Deviation"
 
     std_cert = ", ".join(
         str(std.get("no_cer"))
@@ -361,45 +361,45 @@ def build_calc(data, result):
 
     # ------------------------------------------------------------ title
     holder.para(
-        "LEMBAR PERHITUNGAN KALIBRASI",
+        "CALIBRATION CALCULATION SHEET",
         bold=True, size="16pt", align="center", spaceAfter="2pt",
     )
     holder.para(
-        "Dokumen internal untuk review dan traceability. Bukan sertifikat kalibrasi.",
+        "Internal document for review and traceability. Not a calibration certificate.",
         italic=True, size="8.5pt", align="center", spaceAfter="8pt",
     )
 
     # ------------------------------------------------------------ section 1
-    holder.para("1. INFORMASI ALAT YANG DIKALIBRASI", bold=True, size="11pt",
+    holder.para("1. CALIBRATED INSTRUMENT INFORMATION", bold=True, size="11pt",
                 spaceBefore="4pt", spaceAfter="4pt")
     info_rows = [
-        ["Nomet", uut.get("nomet", "-"), "Nama", uut.get("nama", "-")],
-        ["Merek", uut.get("merek", "-"), "Tipe / Model", uut.get("tipe", "-")],
+        ["Nomet", uut.get("nomet", "-"), "Name", uut.get("nama", "-")],
+        ["Manufacturer", uut.get("merek", "-"), "Type / Model", uut.get("tipe", "-")],
         ["Serial Number", uut.get("sn", "-"), "Range", uut.get("range", "-")],
         ["Resolution", f'{fmt(uut.get("resolusi"), uut_dec)} {unit}'.strip(),
          "Reference", uut.get("referensi", "-")],
-        ["Pelanggan", uut.get("pelanggan", "-"), "Lokasi", uut.get("lokasi", "-")],
-        ["Tanggal terima", fmt_date(uut.get("tanggal_terima")),
-         "Tanggal kalibrasi", fmt_date(uut.get("tanggal_kalibrasi"))],
-        ["Dikalibrasi oleh", uut.get("teknisi", "-"),
-         "Disetujui oleh", uut.get("approver", "-")],
-        ["No. Sertifikat Laporan", report_cert, "No. Certificate Alat", uut_cert],
+        ["Customer", uut.get("pelanggan", "-"), "Location", uut.get("lokasi", "-")],
+        ["Date received", fmt_date(uut.get("tanggal_terima")),
+         "Calibration date", fmt_date(uut.get("tanggal_kalibrasi"))],
+        ["Calibrated by", uut.get("teknisi", "-"),
+         "Approved by", uut.get("approver", "-")],
+        ["Report Certificate No.", report_cert, "Instrument Certificate No.", uut_cert],
         ["No. Certificate Standard", std_cert, "Result", result_label],
-        ["Konversi", (
+        ["Conversion", (
             f"1 {std_unit} = {fnum(factor)} {unit}"
-            if has_conversion else "Tidak ada"
-        ), "Besaran / Input Type", (
+            if has_conversion else "None"
+        ), "Quantity / Input Type", (
             f"{data.get('quantity', '-')} / {data.get('input_type', '-')}"
         )],
     ]
     holder.table(info_rows, [2700, 5000, 2700, 5000],
                  bold_cols=(1, 3), header=False)
 
-    holder.para("Standard yang digunakan", bold=True, size="10pt",
+    holder.para("Standards used", bold=True, size="10pt",
                 spaceBefore="8pt", spaceAfter="3pt")
     std_rows = [[
-        "Nomet", "Nama", "No Cert", "Due", "Allowed", "Unit",
-        "Resolusi", "Cert U", "k", "Drift", "Traceability",
+        "Nomet", "Name", "No Cert", "Due", "Allowed", "Unit",
+        "Resolution", "Cert U", "k", "Drift", "Traceability",
     ]]
     for std in correction_standards:
         std_rows.append([
@@ -422,17 +422,17 @@ def build_calc(data, result):
                  center_cols=(1, 4, 6, 7, 8, 9))
 
     if result.get("warnings"):
-        holder.para("Catatan / warning", bold=True, size="9pt",
+        holder.para("Notes / warnings", bold=True, size="9pt",
                     spaceBefore="8pt", spaceAfter="2pt")
         for warning in result.get("warnings", []):
             holder.para("- " + str(warning), size="8pt", spaceAfter="1pt")
 
     # ------------------------------------------------------------ section 2
-    holder.para("2. DATA MENTAH", bold=True, size="11pt",
+    holder.para("2. RAW DATA", bold=True, size="11pt",
                 spaceBefore="12pt", spaceAfter="3pt")
     holder.para(
-        "Nilai standard pada bagian ini ditulis dalam satuan asli standard. "
-        "Konversi ke satuan UUT dilakukan pada bagian 3.",
+        "Standard values in this section are in the standard's original unit. "
+        "Conversion to the UUT unit is performed in section 3.",
         italic=True, size="8pt", spaceAfter="4pt",
     )
     raw_rows = [[
@@ -456,19 +456,19 @@ def build_calc(data, result):
                  center_cols=(1, 2, 4, 7, 8))
 
     # ------------------------------------------------------------ section 3
-    holder.para("3. PERHITUNGAN RESULT (KOREKSI / DEVIASI)", bold=True,
+    holder.para("3. RESULT CALCULATION (CORRECTION / DEVIATION)", bold=True,
                 size="11pt", pageBreakBefore="true", spaceBefore="0pt",
                 spaceAfter="3pt")
     if has_conversion:
         holder.para(
-            f"Konversi: 1 {std_unit} = {fnum(factor)} {unit}. "
-            f"Standard + koreksi dihitung dalam {std_unit}, lalu dikonversi "
-            f"ke {unit}.",
+            f"Conversion: 1 {std_unit} = {fnum(factor)} {unit}. "
+            f"Standard + correction is calculated in {std_unit}, then converted "
+            f"to {unit}.",
             size="8.5pt", spaceAfter="4pt",
         )
     else:
         holder.para(
-            "Satuan standard dan UUT sama; tidak ada faktor konversi.",
+            "Standard and UUT units are the same; no conversion factor.",
             size="8.5pt", spaceAfter="4pt",
         )
 
@@ -476,17 +476,17 @@ def build_calc(data, result):
         number = point.get("index", "-")
         setpoint = fmt(point.get("setpoint"), result_dec)
         holder.para(
-            f"3.{number} Titik {number} \u2014 Set point {setpoint} {unit}",
+            f"3.{number} Point {number} \u2014 Set point {setpoint} {unit}",
             bold=True, size="10pt", spaceBefore="8pt", spaceAfter="2pt",
         )
         uut_readings = point.get("uut_readings", [])
         std_readings = point.get("std_readings_raw", [])
         holder.para(
-            f"Pembacaan UUT: {join_values(uut_readings, uut_dec)} {unit}",
+            f"UUT readings: {join_values(uut_readings, uut_dec)} {unit}",
             size="8.5pt", spaceAfter="1pt",
         )
         holder.para(
-            f"Pembacaan standard: {join_values(std_readings, raw_std_dec)} "
+            f"Standard readings: {join_values(std_readings, raw_std_dec)} "
             f"{std_unit}",
             size="8.5pt", spaceAfter="1pt",
         )
@@ -494,79 +494,79 @@ def build_calc(data, result):
         n_uut = len(uut_readings)
         if n_uut > 1:
             holder.para(
-                f"Rata-rata UUT = ({' + '.join(fmt(x, uut_dec) for x in uut_readings)})"
+                f"UUT mean = ({' + '.join(fmt(x, uut_dec) for x in uut_readings)})"
                 f" / {n_uut} = {fmt(point.get('uut_mean'), uut_dec)} {unit}",
                 size="8.5pt", spaceAfter="1pt",
             )
         else:
             holder.para(
-                f"Rata-rata UUT = {fmt(point.get('uut_mean'), uut_dec)} {unit}",
+                f"UUT mean = {fmt(point.get('uut_mean'), uut_dec)} {unit}",
                 size="8.5pt", spaceAfter="1pt",
             )
 
         n_std = len(std_readings)
         if n_std > 1:
             holder.para(
-                f"Rata-rata standard = ({' + '.join(fmt(x, raw_std_dec) for x in std_readings)})"
+                f"Standard mean = ({' + '.join(fmt(x, raw_std_dec) for x in std_readings)})"
                 f" / {n_std} = {fmt(point.get('std_mean_raw'), raw_std_dec)} "
                 f"{std_unit}",
                 size="8.5pt", spaceAfter="1pt",
             )
         else:
             holder.para(
-                f"Rata-rata standard = {fmt(point.get('std_mean_raw'), raw_std_dec)} "
+                f"Standard mean = {fmt(point.get('std_mean_raw'), raw_std_dec)} "
                 f"{std_unit}",
                 size="8.5pt", spaceAfter="1pt",
             )
 
         for corr in point.get("corrections", []):
             holder.para(
-                f"Koreksi {corr.get('nomet')}: C({fmt(point.get('std_mean_raw'), raw_std_dec)} "
+                f"Correction {corr.get('nomet')}: C({fmt(point.get('std_mean_raw'), raw_std_dec)} "
                 f"{std_unit}) = {fmt(corr.get('value'), raw_std_dec)} {std_unit} "
                 f"[{corr.get('status')}; {corr.get('detail')}]; total = "
                 f"{fmt(point.get('std_correction_raw'), raw_std_dec)} {std_unit}",
                 size="8pt", spaceAfter="1pt",
             )
         holder.para(
-            f"Standard terkoreksi = {fmt(point.get('std_mean_raw'), raw_std_dec)} "
+            f"Corrected standard = {fmt(point.get('std_mean_raw'), raw_std_dec)} "
             f"+ {fmt(point.get('std_correction_raw'), raw_std_dec)} = "
             f"{fmt(point.get('std_corrected_raw'), raw_std_dec)} {std_unit}",
             size="8.5pt", spaceAfter="1pt",
         )
         if has_conversion:
             holder.para(
-                f"Konversi ke unit UUT = {fmt(point.get('std_corrected_raw'), raw_std_dec)} "
+                f"Conversion to UUT unit = {fmt(point.get('std_corrected_raw'), raw_std_dec)} "
                 f"{std_unit} x {fnum(factor)} = "
                 f"{fmt(point.get('std_corrected'), first_dec.get('std'))} {unit}",
                 size="8.5pt", spaceAfter="1pt",
             )
         else:
             holder.para(
-                f"Standard terkoreksi (unit UUT) = "
+                f"Corrected standard (UUT unit) = "
                 f"{fmt(point.get('std_corrected'), first_dec.get('std'))} {unit}",
                 size="8.5pt", spaceAfter="1pt",
             )
         holder.para(
-            f"Deviasi = UUT mean - standard terkoreksi = "
+            f"Deviation = UUT mean - corrected standard = "
             f"{fmt(point.get('uut_mean'), uut_dec)} - "
             f"{fmt(point.get('std_corrected'), first_dec.get('std'))} = "
             f"{fmt(point.get('deviation'), result_dec)} {unit}; "
-            f"koreksi = -deviasi = {fmt(point.get('correction'), result_dec)} {unit}",
+            f"correction = -deviation = {fmt(point.get('correction'), result_dec)} {unit}",
             size="8.5pt", spaceAfter="1pt",
         )
         holder.para(
-            f"Result yang dilaporkan ({result_label}) = "
+            f"Reported result ({result_label}) = "
             f"{fmt(point.get('result_value'), result_dec)} {unit}",
             bold=True, size="8.5pt", spaceAfter="2pt",
         )
 
-    holder.para("Ringkasan perhitungan result", bold=True, size="10pt",
+    holder.para("Result calculation summary", bold=True, size="10pt",
                 spaceBefore="8pt", spaceAfter="3pt", keepNext="true")
     summary_rows = [[
         "No", f"Set Point ({unit})", f"Std mean ({std_unit})",
-        f"Koreksi ({std_unit})", f"Std terkoreksi ({std_unit})",
-        "Faktor Konversi", f"Std terkoreksi ({unit})", f"UUT mean ({unit})",
-        f"Deviasi ({unit})", f"Koreksi ({unit})", f"Result ({unit})",
+        f"Correction ({std_unit})", f"Corrected std ({std_unit})",
+        "Conversion factor", f"Corrected std ({unit})", f"UUT mean ({unit})",
+        f"Deviation ({unit})", f"Correction ({unit})", f"Result ({unit})",
     ]]
     for point in points:
         summary_rows.append([
@@ -588,19 +588,19 @@ def build_calc(data, result):
                  center_cols=tuple(range(1, 12)))
 
     # ------------------------------------------------------------ section 4
-    holder.para("4. PERHITUNGAN UNCERTAINTY", bold=True, size="11pt",
+    holder.para("4. UNCERTAINTY CALCULATION", bold=True, size="11pt",
                 pageBreakBefore="true", spaceBefore="0pt", spaceAfter="3pt")
     if has_conversion:
         holder.para(
-            f"Komponen standard-domain dihitung dalam {std_unit}. Koefisien "
-            f"sensitivitas efektifnya c = c_template x {fnum(factor)} "
-            f"({unit}/{std_unit}); komponen UUT tetap memakai c_template. "
-            f"CMC tidak berlaku karena konversi satuan.",
+            f"Standard-domain components are calculated in {std_unit}. Their effective "
+            f"sensitivity coefficient is c = c_template x {fnum(factor)} "
+            f"({unit}/{std_unit}); UUT components keep c_template. "
+            f"CMC does not apply because of unit conversion.",
             size="8.5pt", spaceAfter="4pt",
         )
     else:
         holder.para(
-            "Satuan standard dan UUT sama; c efektif = c_template.",
+            "Standard and UUT units are the same; effective c = c_template.",
             size="8.5pt", spaceAfter="4pt",
         )
 
@@ -608,12 +608,12 @@ def build_calc(data, result):
         number = point.get("index", "-")
         setpoint = fmt(point.get("setpoint"), result_dec)
         holder.para(
-            f"4.{number} Titik {number} \u2014 Set point {setpoint} {unit}",
+            f"4.{number} Point {number} \u2014 Set point {setpoint} {unit}",
             bold=True, size="10pt", spaceBefore="8pt", spaceAfter="2pt",
         )
         comp_rows = [[
-            "No", "Komponen", "Tipe", "Distribusi", "ui", "Unit ui",
-            "c template", "c efektif", f"c x ui ({unit})", "dof",
+            "No", "Component", "Type", "Distribution", "ui", "Unit ui",
+            "c template", "effective c", f"c x ui ({unit})", "dof",
         ]]
         for idx, comp in enumerate(point.get("components", []), start=1):
             comp_unit = std_unit if comp.get("domain") == "std" else unit
@@ -653,7 +653,7 @@ def build_calc(data, result):
         )
         if has_conversion:
             holder.para(
-                f"CMC tidak diterapkan. U yang dilaporkan = "
+                f"CMC not applied. Reported U = "
                 f"{fmt_u(point.get('U_report_2sf'))} {unit}.",
                 size="8.5pt", spaceAfter="1pt",
             )
@@ -661,16 +661,16 @@ def build_calc(data, result):
             holder.para(
                 f"CMC = {fnum(point.get('cmc'), 8)} {unit}; "
                 f"U report = max(U, CMC) = {fmt_u(point.get('U_report_2sf'))} {unit}"
-                + (" (CMC dipakai)" if point.get("cmc_applied") else ""),
+                + (" (CMC applied)" if point.get("cmc_applied") else ""),
                 size="8.5pt", spaceAfter="1pt",
             )
         else:
             holder.para(
-                f"CMC tidak tersedia; U report = {fmt_u(point.get('U_report_2sf'))} {unit}.",
+                f"CMC not available; U report = {fmt_u(point.get('U_report_2sf'))} {unit}.",
                 size="8.5pt", spaceAfter="1pt",
             )
 
-    holder.para("Ringkasan uncertainty", bold=True, size="10pt",
+    holder.para("Uncertainty summary", bold=True, size="10pt",
                 spaceBefore="8pt", spaceAfter="3pt", keepNext="true")
     unc_rows = [[
         "No", f"Set Point ({unit})", "u_c", "nu_eff", "k", "U computed",
@@ -692,13 +692,13 @@ def build_calc(data, result):
 
     env = result.get("environment", {}) or {}
     if env:
-        holder.para("Ketidakpastian lingkungan (terpisah)", bold=True,
+        holder.para("Environmental uncertainty (separate)", bold=True,
                     size="10pt", spaceBefore="8pt", spaceAfter="2pt")
         holder.para(
-            "Budget lingkungan tidak ditambahkan ke u_c kalibrasi.",
+            "Environmental budget is not added to calibration u_c.",
             italic=True, size="8pt", spaceAfter="3pt",
         )
-        env_rows = [["Quantity", "Mean", "U", "Unit", "Keterangan"]]
+        env_rows = [["Quantity", "Mean", "U", "Unit", "Notes"]]
         for key in ("temperature", "humidity"):
             block = env.get(key)
             if not block:
@@ -713,8 +713,8 @@ def build_calc(data, result):
         holder.table(env_rows, [2000, 2000, 1600, 1600, 5000])
 
     holder.para(
-        "Dokumen ini dihasilkan otomatis oleh skill laporan-kalibrasi. "
-        "Gunakan bersama sertifikat dan data asli untuk audit traceability.",
+        "This document is generated automatically by the laporan-kalibrasi skill. "
+        "Use it with the original certificate and raw data for traceability audit.",
         italic=True, size="7.5pt", spaceBefore="10pt",
     )
     holder.para(
@@ -774,7 +774,7 @@ def section_context(common, section, result):
         "raw_std_dec": raw_std_dec,
         "result_dec": result_dec,
         "result_mode": result_mode,
-        "result_label": "Koreksi" if result_mode == "correction" else "Deviasi",
+        "result_label": "Correction" if result_mode == "correction" else "Deviation",
         "correction_standards": correction_standards,
     }
 
@@ -814,46 +814,46 @@ def build_calc_multi(data, result):
     if len(resolutions) == 1:
         resolution = f'{fmt(resolutions.pop(), contexts[0]["uut_dec"])} {contexts[0]["unit"]}'.strip()
     else:
-        resolution = "Per bagian"
+        resolution = "Per section"
 
     holder = Builder()
 
     holder.para(
-        "LEMBAR PERHITUNGAN KALIBRASI",
+        "CALIBRATION CALCULATION SHEET",
         bold=True, size="16pt", align="center", spaceAfter="2pt",
     )
     holder.para(
-        "Dokumen internal untuk review dan traceability. Bukan sertifikat kalibrasi.",
+        "Internal document for review and traceability. Not a calibration certificate.",
         italic=True, size="8.5pt", align="center", spaceAfter="8pt",
     )
     holder.para(
-        "1. INFORMASI ALAT YANG DIKALIBRASI",
+        "1. CALIBRATED INSTRUMENT INFORMATION",
         bold=True, size="11pt", spaceBefore="4pt", spaceAfter="4pt",
     )
     info_rows = [
-        ["Nomet", uut.get("nomet", "-"), "Nama", uut.get("nama", "-")],
-        ["Merek", uut.get("merek", "-"), "Tipe / Model", uut.get("tipe", "-")],
+        ["Nomet", uut.get("nomet", "-"), "Name", uut.get("nama", "-")],
+        ["Manufacturer", uut.get("merek", "-"), "Type / Model", uut.get("tipe", "-")],
         ["Serial Number", uut.get("sn", "-"), "Range", uut.get("range", "-")],
         ["Resolution", resolution, "Reference", uut.get("referensi", "-")],
-        ["Pelanggan", uut.get("pelanggan", "-"), "Lokasi", uut.get("lokasi", "-")],
-        ["Tanggal terima", fmt_date(uut.get("tanggal_terima")),
-         "Tanggal kalibrasi", fmt_date(uut.get("tanggal_kalibrasi"))],
-        ["Dikalibrasi oleh", uut.get("teknisi", "-"),
-         "Disetujui oleh", uut.get("approver", "-")],
-        ["No. Sertifikat Laporan", report_cert, "No. Certificate Alat", uut_cert],
-        ["No. Certificate Standard", std_cert, "Jumlah bagian", str(len(contexts))],
-        ["Bagian", ", ".join(
+        ["Customer", uut.get("pelanggan", "-"), "Location", uut.get("lokasi", "-")],
+        ["Date received", fmt_date(uut.get("tanggal_terima")),
+         "Calibration date", fmt_date(uut.get("tanggal_kalibrasi"))],
+        ["Calibrated by", uut.get("teknisi", "-"),
+         "Approved by", uut.get("approver", "-")],
+        ["Report Certificate No.", report_cert, "Instrument Certificate No.", uut_cert],
+        ["Standard Certificate No.", std_cert, "Number of sections", str(len(contexts))],
+        ["Sections", ", ".join(
             f"{ctx['section'].get('label')} ({ctx['unit']})" for ctx in contexts
-        ), "Result", "Deviasi / koreksi per bagian"],
+        ), "Result", "Deviation / correction per section"],
     ]
     holder.table(info_rows, [2700, 5000, 2700, 5000],
                  bold_cols=(1, 3), header=False)
 
-    holder.para("Standard yang digunakan", bold=True, size="10pt",
+    holder.para("Standards used", bold=True, size="10pt",
                 spaceBefore="8pt", spaceAfter="3pt")
     std_rows = [[
-        "Nomet", "Nama", "No Cert", "Due", "Allowed", "Unit",
-        "Resolusi", "Cert U", "k", "Drift", "Traceability",
+        "Nomet", "Name", "No Cert", "Due", "Allowed", "Unit",
+        "Resolution", "Cert U", "k", "Drift", "Traceability",
     ]]
     for std in correction_standards:
         std_rows.append([
@@ -887,22 +887,22 @@ def build_calc_multi(data, result):
         result_label = ctx["result_label"]
 
         holder.para(
-            f"BAGIAN {number} \u2014 {ctx['section'].get('label')}",
+            f"SECTION {number} \u2014 {ctx['section'].get('label')}",
             bold=True, size="13pt", pageBreakBefore="true",
             spaceBefore="0pt", spaceAfter="3pt",
         )
         holder.para(
-            f"Besaran: {ctx['section'].get('quantity') or '-'}   |   "
-            f"Satuan: {unit}   |   Result: {result_label}   |   "
-            f"{len(points)} titik",
+            f"Quantity: {ctx['section'].get('quantity') or '-'}   |   "
+            f"Unit: {unit}   |   Result: {result_label}   |   "
+            f"{len(points)} points",
             size="8.5pt", italic=True, spaceAfter="4pt",
         )
 
-        holder.para("2. DATA MENTAH", bold=True, size="10pt",
+        holder.para("2. RAW DATA", bold=True, size="10pt",
                     spaceBefore="6pt", spaceAfter="3pt")
         holder.para(
-            "Nilai standard ditulis dalam satuan asli standard. Konversi ke "
-            "satuan UUT dilakukan pada bagian 3.",
+            "Standard values are in the standard's original unit. Conversion to the "
+            "UUT unit is performed in section 3.",
             italic=True, size="8pt", spaceAfter="4pt",
         )
         raw_rows = [[
@@ -925,26 +925,26 @@ def build_calc_multi(data, result):
         holder.table(raw_rows, [600, 1500, 3400, 1500, 3400, 1500, 900, 900],
                      center_cols=(1, 2, 4, 7, 8))
 
-        holder.para("3. PERHITUNGAN RESULT (KOREKSI / DEVIASI)", bold=True,
+        holder.para("3. RESULT CALCULATION (CORRECTION / DEVIATION)", bold=True,
                     size="10pt", spaceBefore="10pt",
                     spaceAfter="3pt")
         if has_conversion:
             holder.para(
-                f"Konversi: 1 {std_unit} = {fnum(factor)} {unit}. Standard + "
-                f"koreksi dihitung dalam {std_unit}, lalu dikonversi ke {unit}.",
+                f"Conversion: 1 {std_unit} = {fnum(factor)} {unit}. Standard + "
+                f"correction is calculated in {std_unit}, then converted to {unit}.",
                 size="8.5pt", spaceAfter="4pt",
             )
         else:
             holder.para(
-                "Satuan standard dan UUT sama; tidak ada faktor konversi.",
+                "Standard and UUT units are the same; no conversion factor.",
                 size="8.5pt", spaceAfter="4pt",
             )
         for point in points:
             if has_conversion:
                 formula = (
-                    f"Titik {point.get('index')}: standard "
+                    f"Point {point.get('index')}: standard "
                     f"{fmt(point.get('std_mean_raw'), raw_std_dec)} {std_unit} "
-                    f"+ koreksi {fmt(point.get('std_correction_raw'), raw_std_dec)} "
+                    f"+ correction {fmt(point.get('std_correction_raw'), raw_std_dec)} "
                     f"= {fmt(point.get('std_corrected_raw'), raw_std_dec)} "
                     f"{std_unit}; x {fnum(factor)} = "
                     f"{fmt(point.get('std_corrected'), ctx['raw_std_dec'])} {unit}. "
@@ -954,9 +954,9 @@ def build_calc_multi(data, result):
                 )
             else:
                 formula = (
-                    f"Titik {point.get('index')}: standard "
+                    f"Point {point.get('index')}: standard "
                     f"{fmt(point.get('std_mean_raw'), raw_std_dec)} {std_unit} "
-                    f"+ koreksi {fmt(point.get('std_correction_raw'), raw_std_dec)} "
+                    f"+ correction {fmt(point.get('std_correction_raw'), raw_std_dec)} "
                     f"= {fmt(point.get('std_corrected'), ctx['raw_std_dec'])} "
                     f"{unit}. UUT {fmt(point.get('uut_mean'), uut_dec)} - "
                     f"{fmt(point.get('std_corrected'), ctx['raw_std_dec'])} = "
@@ -966,9 +966,9 @@ def build_calc_multi(data, result):
 
         summary_rows = [[
             "No", f"Set Point ({unit})", f"Std mean ({std_unit})",
-            f"Koreksi ({std_unit})", f"Std terkoreksi ({std_unit})",
-            "Faktor Konversi", f"Std terkoreksi ({unit})", f"UUT mean ({unit})",
-            f"Deviasi ({unit})", f"Koreksi ({unit})", f"Result ({unit})",
+            f"Correction ({std_unit})", f"Corrected std ({std_unit})",
+            "Conversion factor", f"Corrected std ({unit})", f"UUT mean ({unit})",
+            f"Deviation ({unit})", f"Correction ({unit})", f"Result ({unit})",
         ]]
         for point in points:
             summary_rows.append([
@@ -989,19 +989,19 @@ def build_calc_multi(data, result):
                       1300, 1300],
                      center_cols=tuple(range(1, 12)))
 
-        holder.para("4. PERHITUNGAN UNCERTAINTY", bold=True, size="10pt",
+        holder.para("4. UNCERTAINTY CALCULATION", bold=True, size="10pt",
                     spaceBefore="10pt", spaceAfter="3pt")
         if has_conversion:
             holder.para(
-                f"Komponen standard-domain dihitung dalam {std_unit}. "
-                f"Koefisien sensitivitas efektif c = c_template x "
-                f"{fnum(factor)} ({unit}/{std_unit}); komponen UUT tetap "
-                f"memakai c_template. CMC tidak berlaku karena konversi satuan.",
+                f"Standard-domain components are calculated in {std_unit}. "
+                f"Their effective sensitivity coefficient is c = c_template x "
+                f"{fnum(factor)} ({unit}/{std_unit}); UUT components keep "
+                f"c_template. CMC does not apply because of unit conversion.",
                 size="8.5pt", spaceAfter="4pt",
             )
         else:
             holder.para(
-                "Satuan standard dan UUT sama; c efektif = c_template.",
+                "Standard and UUT units are the same; effective c = c_template.",
                 size="8.5pt", spaceAfter="4pt",
             )
         unc_rows = [[
@@ -1023,8 +1023,8 @@ def build_calc_multi(data, result):
                      center_cols=tuple(range(1, 9)))
 
         comp_rows = [[
-            "Titik", "Komponen", "Tipe", "Distribusi", "ui", "Unit ui",
-            "c template", "c efektif", f"c x ui ({unit})", "dof",
+            "Point", "Component", "Type", "Distribution", "ui", "Unit ui",
+            "c template", "effective c", f"c x ui ({unit})", "dof",
         ]]
         for point in points:
             for idx, comp in enumerate(point.get("components", []), start=1):
@@ -1046,27 +1046,27 @@ def build_calc_multi(data, result):
                      center_cols=(1, 3, 5, 7, 8, 9, 10))
         for point in points:
             holder.para(
-                f"Titik {point.get('index')}: u_c = "
+                f"Point {point.get('index')}: u_c = "
                 f"{fnum(point.get('uc'), 8)} {unit}; nu_eff = "
                 f"{fnum(point.get('nu_eff'), 4)}; k = "
                 f"{fnum(point.get('k'), 4)}; U = "
                 f"{fnum(point.get('U_computed'), 8)} {unit}; U report = "
                 f"{fmt_u(point.get('U_report_2sf'))} {unit}"
-                + (" (CMC dipakai)" if point.get("cmc_applied") else ""),
+                + (" (CMC applied)" if point.get("cmc_applied") else ""),
                 size="7.5pt", spaceAfter="1pt",
             )
 
 
     env = result.get("environment", {}) or {}
     if env:
-        holder.para("KETIDAKPASTIAN LINGKUNGAN (TERPISAH)", bold=True,
+        holder.para("ENVIRONMENTAL UNCERTAINTY (SEPARATE)", bold=True,
                     size="10pt", pageBreakBefore="true", spaceBefore="0pt",
                     spaceAfter="2pt")
         holder.para(
-            "Budget lingkungan tidak ditambahkan ke u_c kalibrasi.",
+            "Environmental budget is not added to calibration u_c.",
             italic=True, size="8pt", spaceAfter="3pt",
         )
-        env_rows = [["Quantity", "Mean", "U", "Unit", "Keterangan"]]
+        env_rows = [["Quantity", "Mean", "U", "Unit", "Notes"]]
         for key in ("temperature", "humidity"):
             block = env.get(key)
             if not block:
@@ -1081,8 +1081,8 @@ def build_calc_multi(data, result):
         holder.table(env_rows, [2000, 2000, 1600, 1600, 5000])
 
     holder.para(
-        "Dokumen ini dihasilkan otomatis oleh skill laporan-kalibrasi. "
-        "Gunakan bersama sertifikat dan data asli untuk audit traceability.",
+        "This document is generated automatically by the laporan-kalibrasi skill. "
+        "Use it with the original certificate and raw data for traceability audit.",
         italic=True, size="7.5pt", spaceBefore="10pt",
     )
     holder.para(
@@ -1103,11 +1103,11 @@ def build_calc_profile(data, result, manifest, hooks):
 
     holder = Builder()
     holder.para(
-        "LEMBAR PERHITUNGAN KALIBRASI",
+        "CALIBRATION CALCULATION SHEET",
         bold=True, size="16pt", align="center", spaceAfter="2pt",
     )
     holder.para(
-        "Dokumen internal untuk review dan traceability. Bukan sertifikat kalibrasi.",
+        "Internal document for review and traceability. Not a calibration certificate.",
         italic=True, size="8.5pt", align="center", spaceAfter="8pt",
     )
     for block in blocks:
@@ -1138,8 +1138,8 @@ def build_calc_profile(data, result, manifest, hooks):
                 spaceAfter=block.get("spaceAfter", "2pt"),
             )
     holder.para(
-        "Dokumen ini dihasilkan otomatis oleh skill laporan-kalibrasi. "
-        "Gunakan bersama sertifikat dan data asli untuk audit traceability.",
+        "This document is generated automatically by the laporan-kalibrasi skill. "
+        "Use it with the original certificate and raw data for traceability audit.",
         italic=True, size="7.5pt", spaceBefore="10pt",
     )
     holder.para(
@@ -1191,7 +1191,7 @@ def main():
 
     temp_dir = tempfile.mkdtemp(prefix="kalibrasi-calc-")
     atexit.register(shutil.rmtree, temp_dir, ignore_errors=True)
-    tex_path = os.path.join(temp_dir, "perhitungan.tex")
+    tex_path = os.path.join(temp_dir, "calculation.tex")
     compile_latex(tex_path, source, out_pdf)
 
     print(json.dumps({

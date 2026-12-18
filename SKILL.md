@@ -1,9 +1,9 @@
 ---
 name: laporan-kalibrasi
-description: Build an Indonesian calibration report (laporan/sertifikat kalibrasi) as PDF, plus a calculation/traceability PDF, from instrument data, standard certificate data in the supabase-lab database, calibration readings, user-supplied uncertainty components, environment readings, and a report example. Computes correction by linear interpolation, deviation/correction, GUM uncertainty, CMC floor, environment uncertainty, and optional conformity. Use when the user says "buat laporan kalibrasi", "bikin sertifikat kalibrasi", "hitung ketidakpastian kalibrasi", "deviasi/koreksi", "report kalibrasi", or supplies calibration readings plus a report template.
+description: Build a calibration report (laporan/sertifikat kalibrasi) as PDF, plus a calculation/traceability PDF, from instrument data, standard certificate data in the supabase-lab database, calibration readings, user-supplied uncertainty components, environment readings, and a report example. Computes correction by linear interpolation, deviation/correction, GUM uncertainty, CMC floor, environment uncertainty, and optional conformity. Use when the user says "buat laporan kalibrasi", "bikin sertifikat kalibrasi", "hitung ketidakpastian kalibrasi", "deviasi/koreksi", "report kalibrasi", or supplies calibration readings plus a report template.
 ---
 
-# Laporan Kalibrasi
+# Calibration Report (`laporan-kalibrasi`)
 
 Build a calibration report. The user supplies the instrument, readings,
 uncertainty components, environment data, and a report example. The database
@@ -131,7 +131,7 @@ Check these before running any script. Do not assume this machine's paths.
     to be the repeated one. Average the readings on each side separately.
     The standard mean is corrected in the standard unit and converted to the
     UUT unit; the UUT mean is never corrected. Result = UUT mean - corrected
-    standard mean. For a "Pengulangan pembacaan" component, use
+    standard mean. For a repeatability component, use
     `std_repeatability` when the standard has repeats and the UUT has one
     reading; use `uut_repeatability` when the UUT has repeats and the standard
     has one reading; if both sides have repeats and the template does not say
@@ -143,14 +143,16 @@ Check these before running any script. Do not assume this machine's paths.
 18. Accreditation logo rule: a point is in scope when it has CMC coverage
     (`cmc`/cakupan range; conversion active means out of scope). Show the logo
     only when in-scope points are strictly more than 50% of total setpoints
-    across the whole report. If <=50%, remove the logo and do not mark any
-    rows. If shown and some points are out of scope, prepend `* ` to those
-    rows' setpoint values (`* 40` via `R#_SP`, `S#_R#_SP`) and add the scope
-    footnote. The reusable logo asset is `assets/logo_iso17025.png`; detection
-    matches that standardized filename (or `logo_iso17025*.png`) OR identical
-    image bytes (so a Word-inserted copy named image1.png is recognized).
-    Override with `logo_file` or `lab.logo_file`. Never modify the user's
-    template to standardize it; the template is user input.
+    across the whole report. Templates place the logo with the `{{LOGO}}`
+    placeholder; the renderer resolves the file from `assets/`
+    (`assets/logo_iso17025.png` by default; override with `logo_file` or
+    `lab.logo_file`, width via `logo_width`, default `4.2cm`) and copies it
+    into the compile working directory. If <=50%, `{{LOGO}}` expands to empty
+    and no rows are marked. If shown and some points are out of scope, prepend
+    `* ` to those rows' setpoint values (`* 40` via `R#_SP`, `S#_R#_SP`) and
+    add the scope footnote. Templates must use `{{LOGO}}`; direct
+    `\includegraphics` of a logo is not auto-hidden. Never modify the user's
+    template layout; the template is user input.
 19. Compact TXT input is one report PDF per `[T]` block; `[S]` blocks are
     functions/ranges of the same tool and `[G]` blocks are optional batches.
     Follow the strict order and inheritance rules in
@@ -170,9 +172,12 @@ Check these before running any script. Do not assume this machine's paths.
 
 Ask for, or extract from the user's message:
 
-- Instrument: nomet, nama, merek, range, setpoint, S/N, tipe, resolusi,
-  referensi, alamat, pelanggan, tanggal terima, tanggal kalibrasi, teknisi,
-  approver, instrument's own certificate number (`no_cer`, optional).
+- Instrument: identifier (`nomet`/`id`), name (`nama`), brand (`merek`), range,
+  setpoint, serial number (`sn`), type (`tipe`), resolution (`resolusi`),
+  reference (`referensi`), address (`alamat`), customer (`pelanggan`), date
+  received (`tanggal_terima`), calibration date (`tanggal_kalibrasi`),
+  technician (`teknisi`), approver, instrument's own certificate number
+  (`no_cer`, optional).
 - Report certificate number (`cert_no`, optional): the number printed on the
   certificate being created. The user supplies it; never derive it from the
   instrument or a standard. Leave it empty until the user gives one.
@@ -313,8 +318,8 @@ keeps the existing compute/preflight/render/calc path. `--check` only
 validates and prints the manifest without writing files. Check `profile`
 (default `general`) and use `presentation: <variant>` for profile variants.
 If the chosen template has `input.suggested.txt`, use it as the fill-in guide:
-it lists keys, scope, table column pattern, profile defaults, and `<isi>`
-placeholders; replace every `<isi>` with real data before running
+it lists keys, scope, table column pattern, profile defaults, and `<value>`
+placeholders; replace every `<value>` with real data before running
 `txt_input.py`. If the user already supplies JSON, use it directly.
 
 Use the schema in `references/input-schema.md`. Keep user values verbatim.
@@ -441,12 +446,12 @@ readings, result calculation (correction/deviation), and uncertainty
 calculation. It shows the component budget, the effective sensitivity
 coefficient, `u_c`, `nu_eff`, `k`, `U` computed, CMC, and `U` report. It is a
 calculation evidence sheet only: no tolerance, no PASS/FAIL, no conformity
-status. The summary table's Faktor Konversi column shows the conversion factor
-when `conversion` is active, else `-`. With a multi-section input it writes one
-block per section in the same document. It is built as LaTeX and compiled
-with Tectonic (no DOCX or officecli stage).
+status. The summary table's Conversion Factor column shows the conversion
+factor when `conversion` is active, else `-`. With a multi-section input it
+writes one block per section in the same document. It is built as LaTeX and
+compiled with Tectonic (no DOCX or officecli stage).
 
-Use Indonesian labels in the calculation sheet; it is an internal document for
+Use English labels in the calculation sheet; it is an internal document for
 review. Never deliver it when `result.ok` is false.
 
 ### 9. QA before delivery
@@ -465,10 +470,11 @@ genuinely needed; screenshots cost vision tokens.
 3. Run `pdftotext -layout "<out>.pdf" -` and check content: names, dates,
    standard list, result-mode label, PASS/FAIL only when requested,
    multi-section blocks, and the logo scope. Check the render JSON `logo` field:
-   when `result.accreditation.show_logo` is false the logo drawing was removed
+   when `result.accreditation.show_logo` is false `{{LOGO}}` was empty
    (`logo_hidden: true`); when true and `out_of_scope_points` > 0, those
-   setpoint rows must show `*`. Use `pdfimages -list "<out>.pdf"` when logo
-   presence needs confirmation.
+   setpoint rows must show `*`; if `logo_token` is true and `logo_found` is
+   false, the asset was missing from `assets/`. Use `pdfimages -list
+   "<out>.pdf"` when logo presence needs confirmation.
 4. For a custom template compare extracted text against the user's layout;
    leftover `{{...}}` tokens are reported by the renderer and must be resolved
    with the user. For a multi-section report check every section block: label,
@@ -523,7 +529,7 @@ python scripts/template.py sync <id> [<id>...] [--profile <profile> | --all] \
 - `input.suggested.txt` is a fill-in TXT guidance skeleton derived from the
   template's tokens and profile defaults: keys needed by the template,
   scope grouping (global / `[G]` / `[T]` / `[S]`), table column pattern (`sp`
-  + `inst`/`std` families), profile defaults, and `<isi>` placeholders. It is
+  + `inst`/`std` families), profile defaults, and `<value>` placeholders. It is
   not computed data, not a numeric sample, and not JSON dumps; repeated
   `inst`/`std` counts are only a pattern and are never forced by template
   tokens. Fill real values before parsing/computing.

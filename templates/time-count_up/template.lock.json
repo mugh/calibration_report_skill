@@ -3,7 +3,7 @@
   "profile": "time",
   "variant": "count_up",
   "template_sha256": "dca299ac9fe545a0904e5b7b51f59852b29995c846baabe84860e7a8d315d2d1",
-  "suggested_sha256": "930b24cae3133920ccd86d9c5d26bc31aedde0e764af04c99b6f447a09725e13",
+  "suggested_sha256": "1a8ec9c5f2d50bdbc9797d214d58acccdf49f1ab15ff88c93a827a715918c49e",
   "tokens": [
     "ABSOLUTE_ACCURACY",
     "ABSOLUTE_ACCURACY_S_PER_MIN",
@@ -80,10 +80,10 @@
     "uses_section_tokens": true,
     "needs_multi_section": true
   },
-  "checker_version": "0.7.1",
-  "checked_by": "template.py 0.7.1",
+  "checker_version": "0.7.2",
+  "checked_by": "template.py 0.7.2",
   "checked_at": "2026-12-19",
   "approved_by": "Mughni Yumashar",
   "approved_at": "2026-12-19",
-  "note": "Release 0.7.1: skeleton input.suggested.txt and profile default template binding"
+  "note": "Release 0.7.2: English outputs, LOGO placeholder from assets folder, remove legacy logo detection"
 }

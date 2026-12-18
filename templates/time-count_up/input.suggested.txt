@@ -1,10 +1,10 @@
-# Panduan isian TXT: time-count_up (profile time, variant count_up)
-# Ganti semua <...> dengan data asli. Baris berawalan # adalah komentar.
-# Key di bawah wajib untuk template ini; key opsional ada di bagian akhir.
-# Urutan wajib: key global -> [G opsional] -> [T] -> [S] -> tabel data.
-# [T] = satu alat = satu PDF; [S] = fungsi/range pada alat yang sama.
+# TXT input guide: time-count_up (profile time, variant count_up)
+# Replace every <...> with real data. Lines starting with # are comments.
+# Keys below are required by this template; optional keys are at the end.
+# Required order: global keys -> optional [G] -> [T] -> [S] -> data table.
+# [T] = one tool = one PDF; [S] = function/range within the same tool.
 
-# ===== GLOBAL (berlaku untuk semua [G]/[T]/[S]) =====
+# ===== GLOBAL (applies to all [G]/[T]/[S]) =====
 profile: time
 result_mode: deviation
 correction_method: nearest
@@ -13,43 +13,44 @@ quantity: Time
 input_type: Stopwatch / Timer
 presentation: count_up
 
-# ===== [G] GROUP / BATCH (opsional) =====
-# [G <nama batch>]
-# key global bisa ditimpa di sini; [G] baru kembali ke default global
+# ===== [G] GROUP / BATCH (optional) =====
+# [G <batch name>]
+# global keys can be overridden here; a new [G] resets to global defaults
 
-# ===== [T] TOOL (wajib; satu [T] = satu PDF) =====
-[T <id alat>]
-id: <isi>
-nama: <isi>
-merek: <isi>
-tipe: <isi>
-sn: <isi>
-range: <isi>
-lokasi: <isi>
-pelanggan: <isi>
-alamat: <isi>
-trm: <isi>
-tgl: <isi>
-tek: <isi>
-app: <isi>
-add: <isi>
-cert_no: <isi>
-no_cer: <isi>
-prosedur: <isi>
-suhu: <isi>
-rh: <isi>
-# std: daftar standar + koreksi; lihat references/txt-format.md
-std: <isi>
-# components: komponen ketidakpastian; lihat references/txt-format.md
-components: <isi>
-# tol: toleransi angka, atau '5% of setpoint'
-tol: <isi>
-# points: daftar titik ukur sesuai profile; lihat references/txt-format.md
-points: <isi>
-# display_setpoints: daftar setpoint tampilan sesuai profile
-display_setpoints: <isi>
-res: <isi>
+# ===== [T] TOOL (required; one [T] = one PDF) =====
+[T <tool id>]
+id: <value>
+name: <value>
+manufacturer: <value>
+type: <value>
+serial_number: <value>
+range: <value>
+location: <value>
+customer: <value>
+address: <value>
+received_date: <value>
+calibration_date: <value>
+technician: <value>
+approver: <value>
+additional_reference: <value>
+certificate_no: <value>
+instrument_no_cert: <value>
+procedure: <value>
+temperature: <value>
+humidity: <value>
+# standard: list of standards + corrections; see references/txt-format.md
+standard: <value>
+# components: uncertainty components; see references/txt-format.md
+components: <value>
+# tolerance: numeric tolerance, or '5% of setpoint'
+tolerance: <value>
+# points: measurement points per profile; see references/txt-format.md
+points: <value>
+# display_setpoints: display setpoints per profile
+display_setpoints: <value>
+resolution: <value>
 
-# Opsional (isi jika perlu):
-#  cmc, conversion, env_alat, logo_file, options, footnote, suhu_unit,
-#  suhu_res, suhu_cert_u, suhu_cert_k, rh_unit, rh_res, rh_cert_u, rh_cert_k
+# Optional keys (fill if needed):
+#  cmc, conversion, environment_standard, logo_file, options, footnote,
+#  env_t_unit, env_t_res, env_t_cert_u, env_t_cert_k, env_rh_unit,
+#  env_rh_res, env_rh_cert_u, env_rh_cert_k

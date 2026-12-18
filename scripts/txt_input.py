@@ -107,6 +107,7 @@ KEY_ALIASES = {
     "grav": "grav", "gravitation": "grav", "gravitasi": "grav",
     "footnote": "footnote", "catatan": "footnote",
     "logo_file": "logo_file", "logo": "logo_file",
+    "logo_width": "logo_width",
     # computation settings
     "profile": "profile",
     "template": "template",
@@ -181,6 +182,7 @@ TOP_TEXT_FIELDS = {
     "grav": ("gravitation", "text"),
     "footnote": ("footnote", "text"),
     "logo_file": ("logo_file", "text"),
+    "logo_width": ("logo_width", "text"),
 }
 
 # Section-level canonical keys allowed inside [S]. Report-level metadata
@@ -747,7 +749,7 @@ def _safe_stem(tool, index, data):
     ident = re.sub(r"[^A-Za-z0-9_.-]+", "_", ident).strip("_") or f"tool{index}"
     date_text = str(uut.get("tanggal_kalibrasi") or "")
     match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", date_text)
-    date_part = "".join(match.groups()) if match else "tanpa_tanggal"
+    date_part = "".join(match.groups()) if match else "no_date"
     return f"Laporan_{ident}_{date_part}"
 
 

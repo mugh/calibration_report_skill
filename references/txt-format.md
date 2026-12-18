@@ -116,6 +116,7 @@ input field. Common examples:
 | `grav` | `grav`, `gravitation`, `gravitasi` |
 | `footnote` | `footnote`, `catatan` |
 | `logo_file` | `logo_file`, `logo` |
+| `logo_width` | `logo_width` (LaTeX width for `{{LOGO}}`, default `4.2cm`) |
 | `profile` / `template` / `presentation` | `profile`, `template`, `presentation`/`variant` |
 | `result_mode` | `result_mode`, `mode` |
 | `correction_method` | `correction_method`, `corr_method`, `metode_koreksi` |
@@ -419,9 +420,15 @@ guidance skeleton**, not a real input or calculation result:
 - Profile defaults (for example `result_mode`, `correction_method`, `unit`,
   `quantity`, or time's `presentation: count_up`), prefilled when the profile
   defines them.
-- `<isi>` placeholders for values the user must fill. Replace every `<isi>`
+- `<value>` placeholders for values the user must fill. Replace every `<value>`
   with real data before parsing; the parser rejects non-numeric table values
   and will not compute the skeleton as-is.
+- The guide uses English alias keys such as `name`, `manufacturer`, `type`,
+  `serial_number`, `resolution`, `calibration_date`, `received_date`,
+  `technician`, `approver`, `reference`, `additional_reference`,
+  `certificate_no`, `procedure`, `temperature`, `humidity`, `standard`,
+  `environment_standard`, and `tolerance`; all are accepted by the parser and
+  map to the canonical keys in the alias table above.
 - Optional keys not used by the template are listed as comments at the end.
 
 `template.py check` verifies the guide is current and matches the lock hash;

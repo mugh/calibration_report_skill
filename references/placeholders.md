@@ -19,6 +19,30 @@ TXT input format. `template.py check` rejects unknown/malformed tokens,
 unbalanced markers, leftover tokens, compile errors, missing glyphs, and
 overfull boxes, and verifies `input.suggested.txt` and `template.lock.json`.
 
+### Accreditation logo (`{{LOGO}}`)
+
+Use `{{LOGO}}` where the accreditation logo should appear in the template:
+
+```latex
+{{LOGO}}
+```
+
+- The renderer resolves the logo from `assets/` (default
+  `assets/logo_iso17025.png`; override with `logo_file` or
+  `lab.logo_file`). The placeholder expands to
+  `\includegraphics[width=<logo_width>]{<asset>}` and the asset is copied
+  into the LaTeX compile working directory automatically. Default
+  `logo_width` is `4.2cm`; override with the top-level `logo_width` input key
+  (for example `logo_width: 3cm` in TXT).
+- The placeholder is empty when `result.accreditation.show_logo` is false
+  (in-scope points <= 50%), and no `\includegraphics` is emitted. When the
+  logo is shown and some points are out of scope, `{{FOOTNOTE}}`,
+  `{{SCOPE_NOTE}}`, and `{{R{n}_SP}}`/`{{R{n}_MARK}}` show the scope note and
+  `*` markers.
+- Templates must use `{{LOGO}}` for the accreditation logo; direct
+  `\includegraphics` of a logo file is not auto-hidden. `template.py check`
+  validates `{{LOGO}}` against the core registry.
+
 ## 1. Scalar tokens
 
 | Token | Filled with | Notes |
@@ -67,6 +91,7 @@ overfull boxes, and verifies `input.suggested.txt` and `template.lock.json`.
 | `{{SCOPE_NOTE}}` | `* Setpoint not part of accreditation scope` or empty | When logo is shown and out-of-scope points exist |
 | `{{ACCREDITATION_NOTE}}` | Alias of `SCOPE_NOTE` | |
 | `{{DOC_NO}}` | `lab.doc_no` | |
+| `{{LOGO}}` | Accreditation logo image from `assets/` (`\includegraphics[width=...]{...}`) | Empty when `show_logo` is false; copy the asset into the compile work directory; see logo section above |
 | `{{CERT_NO}}` | Report certificate number from `cert_no` (also `lab.cert_no`), supplied by the user | `-` when absent; never derived from the instrument or a standard |
 | `{{NO_CERT}}` | Alias of `{{CERT_NO}}` | |
 | `{{UUT_NO_CERT}}` | `uut.no_cer` (also accepts `uut.no_cert`): the instrument's own certificate | `-` when absent |

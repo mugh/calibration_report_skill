@@ -48,7 +48,7 @@ CORE_SCALARS = {
     "BARO", "GRAV", "INSTRUMEN", "INSTRUMEN_KOREKSI", "INSTRUMEN_ENV",
     "STD_LIST", "PROSEDUR", "TOLERANSI", "CONFORMITY", "RULE", "FOOTNOTE",
     "SCOPE_NOTE", "ACCREDITATION_NOTE", "DOC_NO", "CERT_NO", "NO_CERT",
-    "UUT_NO_CERT", "STD_NO_CERT",
+    "UUT_NO_CERT", "STD_NO_CERT", "LOGO",
 }
 CORE_ROW_SUFFIXES = {
     "NO", "SP", "MARK", "IN_SCOPE", "STD", "UUT", "CORR", "CSTD", "RES",
@@ -581,14 +581,67 @@ SECTION_KEY_ORDER = (
     "correction_method", "conversion", "components", "cmc", "tol",
     "footnote", "std", "env_alat",
 )
-KEY_NOTES = {
-    "std": "daftar standar + koreksi; lihat references/txt-format.md",
-    "env_alat": "standar perekam lingkungan; lihat references/txt-format.md",
-    "components": "komponen ketidakpastian; lihat references/txt-format.md",
-    "tol": "toleransi angka, atau '5% of setpoint'",
-    "points": "daftar titik ukur sesuai profile; lihat references/txt-format.md",
-    "display_setpoints": "daftar setpoint tampilan sesuai profile",
+SKELETON_OUT_KEYS = {
+    "id": "id",
+    "nama": "name",
+    "merek": "manufacturer",
+    "tipe": "type",
+    "sn": "serial_number",
+    "range": "range",
+    "res": "resolution",
+    "lokasi": "location",
+    "pelanggan": "customer",
+    "alamat": "address",
+    "trm": "received_date",
+    "tgl": "calibration_date",
+    "tek": "technician",
+    "app": "approver",
+    "ref": "reference",
+    "add": "additional_reference",
+    "cert_no": "certificate_no",
+    "no_cer": "instrument_no_cert",
+    "prosedur": "procedure",
+    "doc_no": "document_no",
+    "footnote": "footnote",
+    "baro": "barometer",
+    "grav": "gravitation",
+    "suhu": "temperature",
+    "suhu_unit": "env_t_unit",
+    "suhu_res": "env_t_res",
+    "suhu_cert_u": "env_t_cert_u",
+    "suhu_cert_k": "env_t_cert_k",
+    "rh": "humidity",
+    "rh_unit": "env_rh_unit",
+    "rh_res": "env_rh_res",
+    "rh_cert_u": "env_rh_cert_u",
+    "rh_cert_k": "env_rh_cert_k",
+    "std": "standard",
+    "env_alat": "environment_standard",
+    "components": "components",
+    "tol": "tolerance",
+    "unit": "unit",
+    "quantity": "quantity",
+    "input_type": "input_type",
+    "result_mode": "result_mode",
+    "correction_method": "correction_method",
+    "conversion": "conversion",
+    "cmc": "cmc",
+    "presentation": "presentation",
+    "points": "points",
+    "display_setpoints": "display_setpoints",
 }
+KEY_NOTES = {
+    "std": "list of standards + corrections; see references/txt-format.md",
+    "env_alat": "environment recorder standards; see references/txt-format.md",
+    "components": "uncertainty components; see references/txt-format.md",
+    "tol": "numeric tolerance, or '5% of setpoint'",
+    "points": "measurement points per profile; see references/txt-format.md",
+    "display_setpoints": "display setpoints per profile",
+}
+
+
+def _out_key(key):
+    return SKELETON_OUT_KEYS.get(key, key)
 
 
 def _profile_defaults(profile, spec):
@@ -736,78 +789,78 @@ def _skeleton_from_tokens(source, tokens, markers, profile, spec,
     section_order += [k for k in section_keys if k not in section_order]
 
     lines = [
-        f"# Panduan isian TXT: {template_id} "
+        f"# TXT input guide: {template_id} "
         f"(profile {profile}, variant {variant})",
-        "# Ganti semua <...> dengan data asli. Baris berawalan # adalah komentar.",
-        "# Key di bawah wajib untuk template ini; key opsional ada di bagian akhir.",
-        "# Urutan wajib: key global -> [G opsional] -> [T] -> [S] -> tabel data.",
-        "# [T] = satu alat = satu PDF; [S] = fungsi/range pada alat yang sama.",
+        "# Replace every <...> with real data. Lines starting with # are comments.",
+        "# Keys below are required by this template; optional keys are at the end.",
+        "# Required order: global keys -> optional [G] -> [T] -> [S] -> data table.",
+        "# [T] = one tool = one PDF; [S] = function/range within the same tool.",
         "",
-        "# ===== GLOBAL (berlaku untuk semua [G]/[T]/[S]) =====",
+        "# ===== GLOBAL (applies to all [G]/[T]/[S]) =====",
         f"profile: {profile}",
     ]
     for key in _default_order():
         if key in defaults and defaults[key] not in (None, ""):
             if use_sections and key in section_order:
                 continue
-            lines.append(f"{key}: {_clean_text(defaults[key])}")
+            lines.append(f"{_out_key(key)}: {_clean_text(defaults[key])}")
     lines.extend([
         "",
-        "# ===== [G] GROUP / BATCH (opsional) =====",
-        "# [G <nama batch>]",
-        "# key global bisa ditimpa di sini; [G] baru kembali ke default global",
+        "# ===== [G] GROUP / BATCH (optional) =====",
+        "# [G <batch name>]",
+        "# global keys can be overridden here; a new [G] resets to global defaults",
         "",
-        "# ===== [T] TOOL (wajib; satu [T] = satu PDF) =====",
-        "[T <id alat>]",
+        "# ===== [T] TOOL (required; one [T] = one PDF) =====",
+        "[T <tool id>]",
     ])
     for key in tool_order:
+        out_key = _out_key(key)
         if key in ("std", "components", "tol", "points", "display_setpoints", "env_alat"):
             note = KEY_NOTES.get(key)
             if note:
-                lines.append(f"# {key}: {note}")
-            lines.append(f"{key}: <isi>")
-        elif key == "id":
-            lines.append("id: <isi>")
+                lines.append(f"# {out_key}: {note}")
+            lines.append(f"{out_key}: <value>")
         elif key in defaults and key in (
             "result_mode", "correction_method", "unit", "quantity",
             "input_type", "presentation",
         ):
             continue
         else:
-            lines.append(f"{key}: <isi>")
+            lines.append(f"{out_key}: <value>")
 
     if use_sections:
         lines.extend([
             "",
-            "# ===== [S] SECTION / FUNGSI =====",
-            "# Template memakai blok/section token; duplikat [S] per fungsi/range.",
-            "[S <nama fungsi>]",
+            "# ===== [S] SECTION / FUNCTION =====",
+            "# Template uses section blocks/tokens; duplicate [S] per function/range.",
+            "[S <section name>]",
         ])
         if not section_order:
             section_order = ["id", "res", "unit", "quantity"]
         for key in section_order:
             note = KEY_NOTES.get(key)
+            out_key = _out_key(key)
             if note:
-                lines.append(f"# {key}: {note}")
-            lines.append(f"{key}: <isi>")
+                lines.append(f"# {out_key}: {note}")
+            lines.append(f"{out_key}: <value>")
         lines.extend([
             "",
-            "# Tabel data mentah: sp = setpoint; inst = bacaan alat; std = bacaan standar.",
-            "# Kolom inst/std boleh diulang: inst1 inst2 ..., std1 std2 std3 ...",
-            "# Satu baris = satu titik; jumlah kolom harus sama dengan header.",
+            "# Raw data table: sp = setpoint; inst = instrument reading; std = standard reading.",
+            "# inst/std columns may repeat: inst1 inst2 ..., std1 std2 std3 ...",
+            "# One row = one point; column count must match the header.",
             "sp inst std1 std2",
-            "<isi> <isi> <isi> <isi>",
+            "<value> <value> <value> <value>",
         ])
     elif structured_profile:
         pass
     else:
         lines.extend([
             "",
-            "# Tabel data mentah: sp = setpoint; inst = bacaan alat; std = bacaan standar.",
-            "# Kolom inst/std boleh diulang: inst1 inst2 ..., std1 std2 std3 ...",
-            "# Satu baris = satu titik; jumlah kolom harus sama dengan header.",
+            "# Raw data table: sp = setpoint; inst = instrument reading; std = standard reading.",
+            "# inst/std columns may repeat: inst1 inst2 ..., std1 std2 std3 ...",
+            "# One row = one point; column count must match the header.",
             "sp inst std1 std2",
-            "<isi> <isi> <isi> <isi>",
+            "<value> <value> <value> <value>",
         ])
         for key in section_order:
             if key in tool_order:
@@ -815,9 +868,10 @@ def _skeleton_from_tokens(source, tokens, markers, profile, spec,
             if key in ("unit", "quantity", "result_mode", "correction_method"):
                 continue
             note = KEY_NOTES.get(key)
+            out_key = _out_key(key)
             if note:
-                lines.append(f"# {key}: {note}")
-            lines.append(f"{key}: <isi>")
+                lines.append(f"# {out_key}: {note}")
+            lines.append(f"{out_key}: <value>")
 
     optional = []
     for key in ("cmc", "conversion", "env_alat", "logo_file", "options", "footnote"):
@@ -830,10 +884,11 @@ def _skeleton_from_tokens(source, tokens, markers, profile, spec,
     optional = [key for key in optional if key not in tool_order]
     if optional:
         lines.append("")
-        lines.append("# Opsional (isi jika perlu):")
+        lines.append("# Optional keys (fill if needed):")
         current = "#  "
-        for key in optional:
-            piece = key + ("," if key != optional[-1] else "")
+        names = [_out_key(key) for key in optional]
+        for index, key in enumerate(names):
+            piece = key + ("," if index < len(names) - 1 else "")
             if len(current) + len(piece) + 1 > 78:
                 lines.append(current.rstrip())
                 current = "#  " + piece + " "
@@ -1687,10 +1742,10 @@ def generic_template(profile, variant="default"):
         "\\setlength{\\parskip}{2pt}\n"
         "\\pagestyle{empty}\n"
         "\\begin{document}\n"
-        "{\\centering\\Large\\bfseries LAPORAN KALIBRASI \\par}\n"
+        "{\\centering\\Large\\bfseries CALIBRATION REPORT \\par}\n"
         "\\vspace{4pt}\n"
         "[[SECTION_BEGIN]]\n"
-        "{\\centering\\textbf{Bagian {{S1_NO}}: {{S1_LABEL}} "
+        "{\\centering\\textbf{Section {{S1_NO}}: {{S1_LABEL}} "
         "({{S1_QUANTITY}}, {{S1_UNIT}})}\\par}\n"
         "\\vspace{3pt}\n"
         "\\begin{tabularx}{\\textwidth}{|p{3.8cm}|X|p{3.8cm}|X|}\n"
@@ -1756,7 +1811,7 @@ def new_template(tid, profile="general", variant="default", blank=False,
             "\\usepackage{lmodern}\n"
             "\\pagestyle{empty}\n"
             "\\begin{document}\n"
-            "{\\centering\\Large\\bfseries LAPORAN KALIBRASI\\par}\n"
+            "{\\centering\\Large\\bfseries CALIBRATION REPORT\\par}\n"
             "\\vspace{1em}\n"
             "\\end{document}\n"
         )

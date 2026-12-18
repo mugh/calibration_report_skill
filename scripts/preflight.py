@@ -63,6 +63,7 @@ SCALAR_HINTS = {
     "STD_LIST": "standards[]",
     "FOOTNOTE": "footnote",
     "DOC_NO": "lab.doc_no",
+    "LOGO": "accreditation logo asset (assets/logo_iso17025.png or input logo_file)",
 }
 
 ROW_SUFFIX_HINTS = {
@@ -186,7 +187,7 @@ def build_values_for_template(data, result, section=None, tokens=()):
             (item.get("uut") or {}).get("resolusi") for item in section_results
         }
         if len(resolutions) > 1:
-            values["RESOLUSI"] = "Per bagian"
+            values["RESOLUSI"] = "Per section"
         limits = {
             f"S{index}_": len(sec_result.get("points", []))
             for index, sec_result in enumerate(section_results, start=1)
