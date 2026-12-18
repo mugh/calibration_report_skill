@@ -18,10 +18,10 @@ Editable draw.io source: [`docs/workflow.drawio`](docs/workflow.drawio) — open
 
 In short:
 
-1. **The AI agent only sorts and organizes data**: reads the user's data / standard database, maps units, roles (standard vs environment), uncertainty components, sections, profile, and template into an input JSON. No manual calculation.
+1. **The AI agent only sorts and organizes data**: reads the user's data / standard database, maps units, roles (standard vs environment), uncertainty components, sections, profile, and template into compact `[G]/[T]/[S]` TXT input (preferred) or input JSON. `txt_input.py` translates TXT to the existing internal JSON shape; it never calculates. No manual calculation.
 2. **`compute.py` performs all calculations**: standard corrections (linear interpolation or nearest point), unit conversion, deviation/correction, GUM uncertainty, CMC, conformity, and environment budgets. Output: `result.json`. If `ok=false`, the agent shows `blockers` and stops.
-3. **`preflight.py` checks the template before rendering**: if any placeholder is unknown or resolves to `-`/`N/A` because input info is missing, the agent stops and asks the user first (not after rendering).
-4. **`render.py`** fills a LaTeX `.tex` template's placeholders, clones multi-section and row blocks, trims unused rows, and compiles the certificate PDF with Tectonic. **`calc.py`** builds the calculation evidence PDF as LaTeX with the same Tectonic engine, using a profile `calc` hook when present; no DOCX, officecli, Word, or LibreOffice stage is used. Only PDFs are delivered.
+3. **`preflight.py` checks the template before rendering**: if any placeholder is unknown or resolves to `-`/`N/A` because input info is missing, the agent stops and asks the user first (not after rendering). For TXT input, missing entries include `txt_hint` naming the TXT key or table column; blocked results include per-blocker TXT hints.
+4. **`render.py`** fills a LaTeX `.tex` template's placeholders, clones multi-section and row blocks, trims unused rows, and compiles the certificate PDF with Tectonic. It verifies the template registry gate first (registered and human-locked template; `KALIBRASI_TEMPLATE_DEV=1` for development only). **`calc.py`** builds the calculation evidence PDF as LaTeX with the same Tectonic engine, using a profile `calc` hook when present; no DOCX, officecli, Word, or LibreOffice stage is used. Only PDFs are delivered.
 5. **The AI agent performs QA on the PDFs**: checks leftover tokens and render warnings, `pdfinfo`/`pdftotext` page and content, `pdffonts` embedding, and compares sample rows against `result.json` (not recomputing by hand), then reports the PDF paths. Page rendering with `pdftoppm` is conditional-only for new/changed layouts, flagged issues, or specific suspect pages-not every page by default. Placeholder reading/preflight reads the `.tex` file directly; nothing calls officecli.
 
 Profiles such as `time` are also Python code (`profiles/time/hooks.py`), called by `compute.py` / `calc.py`. An AI agent may draft a new profile **during development only**; before it is used to issue reports, the profile must pass `profile_check.py`, be reviewed and locked by a human, and carry a lock file (see **Profile lifecycle & ISO/IEC 17025**). All calculations are still executed by the scripts.
@@ -44,6 +44,8 @@ The calculation sheet footer carries a version stamp: skill version (`VERSION`),
 - **Accreditation logo scope rule**: points in CMC/accredited scope are counted across the whole report; the reusable logo asset is `assets/logo_iso17025.png`. The logo in a user-supplied template is detected by standardized filename (`logo_iso17025*.png`) or identical image bytes, and kept only when in-scope points are strictly >50% (otherwise removed). When kept, out-of-scope setpoint rows get `* ` prefix (e.g. `* 40`) and the scope footnote when the template uses `FOOTNOTE`/`SCOPE_NOTE`. Templates are never rewritten for this; they remain user input.
 - **Profile layer**: `general` is the core; other profiles add defaults, validation/computation hooks, profile-specific tokens, a token registry, templates, and optional calculation sheets via the contract in `references/profile-contract.md`.
 - **Reference `time` profile**: stopwatch/timer calibration from raw start/end times of UUT and frequency-generator + counter-timer standards, relative accuracy, with `count_up` / `timing_accuracy` presentation.
+- **Compact TXT input**: strict `[G]/[T]/[S]` blocks, alias metadata keys, whitespace tables with repeated `inst`/`std` columns, nearest-scope inheritance, per-line errors, and legacy sample upgrade (`txt_input.py`).
+- **Template registry**: profile-owned templates at `templates/<id>/template.tex` with `template.lock.json` and `input.suggested.txt`; `template.py list/show/new/check/preview/sync`; runtime gate in render/preflight; marked draft previews.
 
 ## What the default `general` profile can do
 
@@ -82,17 +84,59 @@ Validate a profile with:
 python scripts/profile_check.py <name>
 ```
 
-The checker verifies the manifest, `result_schema_version`, hook functions, token registry (`tokens.scalars` / `tokens.row_groups`), and runs all test inputs in the profile folder.
+The checker verifies the manifest, `result_schema_version`, hook functions, token registry (`tokens.scalars` / `tokens.row_groups`), runs all test inputs in the profile folder, and checks registry templates owned by that profile.
 
 ## Core release lock (general)
 
-`general` is the built-in core, but it is still controlled software. `release.lock.json` at the skill root records the approved release: `VERSION` and SHA-256 hashes of core runtime files (`scripts/compute.py`, `scripts/render.py`, `scripts/calc.py`, `assets/base_template.tex`).
+`general` is the built-in core, but it is still controlled software. `release.lock.json` at the skill root records the approved release: `VERSION` and SHA-256 hashes of core runtime files (`scripts/compute.py`, `scripts/render.py`, `scripts/calc.py`, `scripts/preflight.py`, `scripts/txt_input.py`, `scripts/template.py`, `scripts/template_registry.py`, `assets/base_template.tex`, `assets/logo_iso17025.png`).
 
 - `compute.py`, `render.py`, and `calc.py` verify `release.lock.json` before running and refuse an unlocked release or changed core files.
 - After editing core files, run tests/review, bump `VERSION`, then lock:
-  `python scripts/release_lock.py --approver "<human name>"`.
+  `python scripts/release_lock.py --approver "<human name>"`. Before this, re-lock registry templates with `template.py sync <ids> --approver "<human name>"` (template locks store the checker version).
 - Development only: set `KALIBRASI_DEV=1` to bypass the core release gate while testing. Do not use it to issue reports.
 - `release.lock.json` must be committed alongside the core files.
+
+## Template registry
+
+Registry templates live at `templates/<id>/template.tex` with a separate
+`template.lock.json` and generated `input.suggested.txt`. Template locks are
+independent from `profile.lock.json` and `release.lock.json`.
+
+```bash
+python scripts/template.py list [--profile <profile>]
+python scripts/template.py show <id|path>
+python scripts/template.py new <id> --profile <profile> [--variant <variant>] [--from path] [--blank]
+python scripts/template.py check <id|path> [--profile <profile>] [--no-compile]
+python scripts/template.py preview <id|path> [--force]
+python scripts/template.py preview --profile <profile> | --all
+python scripts/template.py sync <id> [--profile <profile> | --all] --approver "<human name>"
+```
+
+- `new` copies `profiles/<profile>/templates/*.tex` (preferring the requested variant), else base for `general` or a generated starter; `--blank` makes a minimal document; `--from` copies a provided `.tex`.
+- `check` validates tokens/markers against the core + profile registry, compiles sample data, rejects leftover tokens, LaTeX errors, missing glyphs and overfull boxes, validates `input.suggested.txt`, and checks hashes/tokens/checker version/approver.
+- `preview` renders sample data with a visible `PREVIEW / DRAFT - NOT A CERTIFICATE` banner and caches PDF/PNG under `cache/preview/<id>/<template+data hash>/`. A preview is never a certificate.
+- `sync` regenerates `input.suggested.txt`, checks, and writes `template.lock.json` only when `--approver "<human name>"` is supplied (never invent or reuse an approver; ask a human).
+- Runtime gate: `render.py`/`preflight.py` reject unregistered, unlocked, changed, or wrong-profile templates in production. Development bypass: `KALIBRASI_TEMPLATE_DEV=1` or `KALIBRASI_DEV=1`.
+- Reference templates: `general-default` (`general`) and `time-count_up` (`time`, variant `count_up`).
+
+## Compact TXT input
+
+`txt_input.py` translates a compact TXT file into the existing internal JSON
+shape; compute/preflight/render/calc stay the single path.
+
+```bash
+python scripts/txt_input.py input.txt --out-dir work/inputs
+python scripts/txt_input.py input.txt --check
+python scripts/txt_input.py legacy.txt --upgrade > upgraded.txt
+```
+
+- One `[T]` tool = one report PDF. Optional `[G]` batches; `[S]` functions/ranges of the same tool. Tags are case-insensitive, labels free, no closing tags.
+- Strict order: global file keys, `[G]`, `[T]`, `[S]`, then data table. Inheritance is `file -> [G] -> [T] -> [S]`, nearest wins; a new `[G]` resets to file scope. Report-level keys only at file/`[G]`/`[T]`; `[S]` overrides section keys only.
+- Metadata is `key: value` with aliases (`res`, `std`, `tol`, `tgl_kal`, `id`/`nomet`, ...). Unknown keys, duplicates in the same scope, and disallowed `[S]` keys fail with the source line.
+- Tables are whitespace-separated (decimal point `.`): header `sp` plus `inst`/`inst1..N` and `std`/`std1..N` columns (repeats allowed independently; fixed column count per section); every row must match the header count. `#` comments are ignored. Profile structured points (e.g. `time`) use `points: [...]` JSON in the same scope.
+- `tol:` accepts fixed numbers, `% of setpoint`, or JSON conformity. Profile tolerance objects of the shape `{"value": 1, "unit": "s/min"}` are routed to `data["tolerance"]` for profile hooks. `% of reading` is rejected, never silently mapped.
+- Parsed input JSON carries `_txt` provenance (`keys`, `key_uses`, `tables`, `columns`) that `preflight.py` uses for TXT-specific missing-data hints (`txt_hint` and blocked `hints[]`).
+- Full format, aliases, and errors: `references/txt-format.md`.
 
 ## Profile lifecycle & ISO/IEC 17025
 
@@ -174,13 +218,15 @@ python scripts/profile_check.py time
 
 Run from the skill folder (the folder containing `SKILL.md`).
 
-### 1. Compute
+### 1. Parse TXT (preferred) and compute
 
 ```bash
-python scripts/compute.py input.json -o result.json
+python scripts/txt_input.py input.txt --out-dir work/inputs
+# one JSON per [T] is written; take input_json/output_stem from stdout manifest
+python scripts/compute.py work/inputs/<id>.json -o result.json
 ```
 
-If `result.ok` is false, show `blockers` to the user and stop.
+If `result.ok` is false, show `blockers` (and `hints` from preflight when input came from TXT) to the user and stop. JSON input can go straight to `compute.py`.
 
 ### 2. Preflight template placeholders (early gate)
 
@@ -188,14 +234,14 @@ Before rendering, check that the template's placeholders can all be filled:
 
 ```bash
 python scripts/preflight.py --input input.json --result result.json \
-  --template "path/template.tex"
+  --template <template-id-or-path>
 ```
 
-Omit `--template` to check the base template, and add `--section <id>` when rendering one section.
+Omit `--template` to check the base template, and add `--section <id>` when rendering one section. The template may be a registry id (`general-default`, `time-count_up`), `base`, or a `.tex` path; the runtime template gate applies.
 
 - Exit code 0 (`ok: true`) → continue.
 - Exit code 2 (`ok: false`) → stop and ask the user for the missing information, or ask them to fix/remove unknown placeholders in the template. Do not render first and fix leftover tokens at the end.
-- `missing[].hint` tells which input field/token is needed. `missing_value` means a token resolves to `-`/`N/A` because the input lacks that info (for example `CERT_NO`, `SUHU`, `BARO`, `ADDITIONAL_REFERENCE`). `unknown_token` means the token is not produced by core or the active profile. `template_capability` catches the base template used for multi-section input.
+- `missing[].hint` tells which input field/token is needed. `missing_value` means a token resolves to `-`/`N/A` because the input lacks that info (for example `CERT_NO`, `SUHU`, `BARO`, `ADDITIONAL_REFERENCE`). `unknown_token` means the token is not produced by core or the active profile. `template_capability` catches the base template used for multi-section input. With TXT input each entry also has `txt_hint` (which key/column to add); blocked results include `hints[]` with per-blocker TXT hints.
 - Auto-trimmed rows (extra `R#` rows and extra profile row groups) are ignored; slot tokens beyond reading count (`S2`/`U2`) are not treated as missing.
 
 ### 3. Render the certificate
@@ -215,9 +261,12 @@ python scripts/render.py --input input.json --result result.json \
   --out "Laporan_<nomet>_<YYYYMMDD>.pdf"
 ```
 
-`--out` is the certificate PDF and must end in `.pdf`. Tectonic compiles the
-filled `.tex` directly; no DOCX template or working copy is used for the
-certificate. Only the PDF is delivered.
+`--out` is the certificate PDF and must end in `.pdf`. `--template` accepts a
+registry id (`general-default`, `time-count_up`), `base`, or a `.tex` path; in
+production the template must be registered and locked (development bypass:
+`KALIBRASI_TEMPLATE_DEV=1`/`KALIBRASI_DEV=1`). Tectonic compiles the filled
+`.tex` directly; no DOCX template or working copy is used for the certificate.
+Only the PDF is delivered.
 
 Multi-section templates use marker blocks (the base template holds one section; use a custom `.tex` for more):
 
@@ -369,7 +418,7 @@ Time profile tokens include:
 - Row groups: `SEC_<n>_SP`, `SEC_<n>_DEV` (seconds), `MIN_<n>_SP`, `MIN_<n>_DEV` (minutes), `HOUR_<n>_SP`, `HOUR_<n>_DEV` (hours). Rows come from `display_setpoints` in the input; the result publishes `profile_row_groups`, so a template with spare rows is auto-trimmed per group.
 - `presentation: "count_up"` (default) shows the setpoint table; `presentation: "timing_accuracy"` is a compact variant using `TIMING_ACCURACY` (= absolute accuracy in s/min), `UNCERTAINTY`, `TOLERANSI`, `REFERENSI`.
 
-When adding a profile, document every token in the manifest `tokens` registry, write the template under `profiles/<name>/templates/`, and keep the profile locked (see **Profile lifecycle & ISO/IEC 17025**) before production use.
+When adding a profile, document every token in the manifest `tokens` registry, write profile templates under `profiles/<name>/templates/`, register production templates with `template.py new/check/sync`, and keep the profile and templates locked (see **Profile lifecycle & ISO/IEC 17025** and **Template registry**) before production use.
 
 ## Repository structure
 
@@ -391,15 +440,30 @@ When adding a profile, document every token in the manifest `tokens` registry, w
 ├── references/
 │   ├── input-schema.md
 │   ├── placeholders.md
-│   └── profile-contract.md
+│   ├── profile-contract.md
+│   └── txt-format.md
 ├── scripts/
 │   ├── compute.py
 │   ├── render.py
 │   ├── calc.py
 │   ├── preflight.py
+│   ├── txt_input.py
+│   ├── template_registry.py
+│   ├── template.py
 │   ├── profile_check.py
 │   ├── profile_lock.py
 │   └── release_lock.py
+├── templates/
+│   ├── general-default/
+│   │   ├── template.tex
+│   │   ├── template.lock.json
+│   │   └── input.suggested.txt
+│   └── time-count_up/
+│       ├── template.tex
+│       ├── template.lock.json
+│       └── input.suggested.txt
+├── tests/
+│   └── run_tests.py
 └── profiles/
     └── time/
         ├── profile.json
@@ -423,6 +487,7 @@ When adding a profile, document every token in the manifest `tokens` registry, w
 ## References
 
 - Input schema, arithmetic, and error messages: `references/input-schema.md`
+- Compact TXT input format: `references/txt-format.md`
 - Template placeholder list: `references/placeholders.md`
 - Profile contract and expansion guide: `references/profile-contract.md`
 - Time profile notes: `profiles/time/notes.md`

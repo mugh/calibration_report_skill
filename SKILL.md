@@ -38,15 +38,25 @@ Check these before running any script. Do not assume this machine's paths.
    MCP server or database is unavailable, ask the user to paste the standard
    data and correction table; never invent corrections or CMC.
 5. **Templates**: `assets/base_template.tex` is bundled as a complete LaTeX
-   document. A custom user template must also be a complete LaTeX `.tex` file;
-   DOCX templates are rejected. Multi-section and row-block templates use the
-   marker syntax in `references/placeholders.md`.
-6. **Release/profile governance**: core `general` runtime files are protected by
-   `release.lock.json`; run `python scripts/release_lock.py --approver "<name>"`
-   after tests and human review. Profiles must be checked, human-reviewed, and
-   locked (`profile_lock.py`). `compute.py`/`render.py`/`calc.py` reject
-   unlocked or modified core files unless `KALIBRASI_DEV=1` (development only);
-   `compute.py` rejects unlocked profiles unless `KALIBRASI_PROFILE_DEV=1`
+   document for `general`. A custom user template must also be a complete LaTeX
+   `.tex` file; DOCX templates are rejected. Multi-section and row-block
+   templates use the marker syntax in `references/placeholders.md`.
+   Production templates live in the registry (`templates/<id>/template.tex`,
+   `template.lock.json`, `input.suggested.txt`) and are managed with
+   `scripts/template.py` (`list`, `show`, `new`, `check`, `preview`, `sync`);
+   an unregistered, unlocked, or changed template is rejected at render time
+   unless `KALIBRASI_TEMPLATE_DEV=1` or `KALIBRASI_DEV=1` (development only).
+6. **Release/profile governance**: core `general` runtime files (including TXT
+   parser and template registry scripts) are protected by `release.lock.json`;
+   run `python scripts/release_lock.py --approver "<name>"` after tests and
+   human review. Profiles must be checked, human-reviewed, and locked
+   (`profile_lock.py`). Templates have their own separate
+   `template.lock.json` per template; approve with
+   `python scripts/template.py sync <id> --approver "<name>"` after review.
+   `compute.py`/`render.py`/`calc.py` reject unlocked or modified core files
+   unless `KALIBRASI_DEV=1` (development only); `compute.py` rejects unlocked
+   profiles unless `KALIBRASI_PROFILE_DEV=1`; `render.py`/`preflight.py` reject
+   unapproved templates unless `KALIBRASI_TEMPLATE_DEV=1` or `KALIBRASI_DEV=1`
    (development only). Calculation sheet footers print skill version/commit,
    core release lock hash/approver, and profile version/lock stamp.
 
@@ -141,6 +151,18 @@ Check these before running any script. Do not assume this machine's paths.
     image bytes (so a Word-inserted copy named image1.png is recognized).
     Override with `logo_file` or `lab.logo_file`. Never modify the user's
     template to standardize it; the template is user input.
+19. Compact TXT input is one report PDF per `[T]` block; `[S]` blocks are
+    functions/ranges of the same tool and `[G]` blocks are optional batches.
+    Follow the strict order and inheritance rules in
+    `references/txt-format.md`; unknown keys are rejected with the source line.
+    The TXT parser only translates to internal JSON; compute/render stay the
+    single path. Never silently map `% of reading` tolerance to a fixed or
+    setpoint tolerance — the parser rejects it and asks for clarification.
+20. A production template must be registered and locked, and pass
+    `template.py check` (tokens/markers, core + profile registry, compile,
+    leftover tokens, LaTeX errors, missing glyphs, overfull boxes, suggested
+    TXT). `template.py preview` output is a marked `PREVIEW / DRAFT - NOT A
+    CERTIFICATE`; never deliver a preview as a certificate.
 
 ## Workflow
 
@@ -275,7 +297,22 @@ Before computing:
   ask: continue without it or stop the report. Do not clamp, do not
   extrapolate.
 
-### 4. Write the input JSON
+### 4. Write the input JSON (or compact TXT input)
+
+Preferred compact input: write one `.txt` file in the strict `[G]/[T]/[S]`
+format from `references/txt-format.md` (one `[T]` = one report PDF; use the
+table or `points:` JSON per section), then translate it:
+
+```bash
+python scripts/txt_input.py input.txt --out-dir work/inputs
+```
+
+This writes one internal input JSON per `[T]` into `work/inputs/` and prints
+the tool manifest JSON (with `input_json` and `output_stem`) to stdout. It
+keeps the existing compute/preflight/render/calc path. `--check` only
+validates and prints the manifest without writing files. Check `profile`
+(default `general`) and use `presentation: <variant>` for profile variants.
+If the user already supplies JSON, use it directly.
 
 Use the schema in `references/input-schema.md`. Keep user values verbatim.
 Set `options.skip_blocked_points` only after the user agrees to continue
@@ -324,6 +361,15 @@ when rendering one section with unprefixed tokens.
   count). Slot tokens such as `S2`/`U2` beyond the actual reading count are not
   treated as missing.
 - The base template is caught early for multi-section input (`template_capability`).
+- When the input JSON came from TXT (`_txt` provenance), each missing entry
+  carries `txt_hint` naming the TXT metadata key or data-table column to add.
+  If compute is blocked, the blocked payload includes `hints[]` with a
+  `txt_hint` per blocker. Fix the TXT and re-parse/re-compute instead of
+  guessing.
+- `preflight.py`, like `render.py`, verifies the template gate. A production
+  template must be a registered and locked registry template (or the built-in
+  base for one `general` section); unregistered/changed templates need
+  `KALIBRASI_TEMPLATE_DEV=1` during development.
 
 ### 7. Render PDF
 
@@ -364,9 +410,13 @@ python scripts/render.py --input input.json --result result.json \
   --section dcv --out "Laporan_<nomet>_<YYYYMMDD>_dcv.pdf"
 ```
 
-`render.py` compiles the filled `.tex` with Tectonic. If TeX compilation fails,
-it exits with the LaTeX error and no PDF is delivered; do not deliver a fallback
-file as if it were the report.
+`render.py` compiles the filled `.tex` with Tectonic. It verifies the template
+registry gate first: in production use a locked registry template (`--template
+<id>` or `--template templates/<id>/template.tex`) or `base` for single-section
+`general`; unknown or modified templates are rejected unless development mode
+(`KALIBRASI_TEMPLATE_DEV=1`/`KALIBRASI_DEV=1`) is set. If TeX compilation
+fails, it exits with the LaTeX error and no PDF is delivered; do not deliver a
+fallback file as if it were the report.
 
 ### 8. Build the calculation sheet
 
@@ -429,6 +479,69 @@ genuinely needed; screenshots cost vision tokens.
    `pdftoppm -f <page> -l <page> -png -r 110 "<out>.pdf" page` and read the
    image. Never default to screenshotting every page of both PDFs.
 8. Report the certificate PDF path and the calculation PDF path only.
+
+## Template registry
+
+Production certificate templates are managed by `scripts/template.py`. The
+built-in `assets/base_template.tex` remains available as `base` for
+single-section `general` reports. Registry layout:
+
+```text
+templates/<id>/template.tex
+templates/<id>/template.lock.json
+templates/<id>/input.suggested.txt
+```
+
+The template header comment `% kalibrasi-template: id=<id> profile=<profile>
+variant=<variant>` records ownership fallback; the lock records the profile,
+variant, template SHA-256, suggested-input SHA-256, token list, checker
+version, and approver. Template locks are separate from `profile.lock.json`
+and `release.lock.json`.
+
+```bash
+python scripts/template.py list [--profile <profile>]
+python scripts/template.py show <id|path>
+python scripts/template.py new <id> --profile <profile> [--variant <variant>] \
+  [--from <path>] [--blank] [--force]
+python scripts/template.py check <id|path> [--profile <profile>] [--no-compile]
+python scripts/template.py preview <id|path> [--profile <profile>] [--force]
+python scripts/template.py preview --profile <profile> | --all
+python scripts/template.py sync <id> [<id>...] [--profile <profile> | --all] \
+  [--approver "<Human Name>"] [--date YYYY-MM-DD] [--note "..."] [--no-compile]
+```
+
+- `new` copies a profile template from `profiles/<profile>/templates/`
+  (matching `--variant` when possible), else the base template for `general`
+  or a generated profile starter; `--blank` creates a minimal document;
+  `--from` copies an existing `.tex`. It writes `input.suggested.txt` and
+  never locks.
+- `check` validates tokens and markers against the core + profile registry,
+  compiles the sample data, rejects leftover tokens, LaTeX errors, missing
+  glyphs, and overfull boxes, validates the generated `input.suggested.txt`,
+  and reports hash/token list/checker version/approver lock state. Exit code 0
+  = pass, 1 = fail, 2 = usage/setup error. JSON output is always printed.
+- `preview` renders the sample data with a visible
+  `PREVIEW / DRAFT - NOT A CERTIFICATE` banner into
+  `cache/preview/<id>/<template+data hash>/preview.pdf` and `preview.png`
+  (plus `preview-N.png` for later pages). Cached results are reused unless
+  `--force`; never deliver a preview as a certificate.
+- `sync` regenerates `input.suggested.txt`, runs the check, and writes
+  `template.lock.json` only when `--approver "<human name>"` is supplied.
+  Without an approver it never locks; it only warns when a re-lock is needed.
+  **Never invent or reuse an approver name**: ask a human to approve, then run
+  sync with their name.
+- Runtime gate: `render.py` and `preflight.py` call
+  `template_registry.verify_template` for the template and active profile.
+  Unregistered, unlocked, changed, or wrong-profile templates are rejected in
+  production. Development bypass: `KALIBRASI_TEMPLATE_DEV=1` (or
+  `KALIBRASI_DEV=1`), which must not be used to issue reports.
+- Current reference templates: `general-default` (`general`) and
+  `time-count_up` (`time`, variant `count_up`).
+- Release order: bump `VERSION`, run tests, obtain human approval, run
+  `python scripts/template.py sync <ids> --approver "<human>"` to re-lock
+  templates with the new checker version, lock profiles if changed
+  (`profile_lock.py`), then `python scripts/release_lock.py --approver
+  "<human>"`.
 
 ## Input schema
 
@@ -578,8 +691,11 @@ before parsing); say so instead of inventing fields.
 ## Reference
 
 `references/input-schema.md` has every field, the component sources, the
-arithmetic, and the error messages. `references/placeholders.md` lists every
+arithmetic, and the error messages. `references/txt-format.md` documents the
+compact `[G]/[T]/[S]` TXT input format, aliases, tables, tolerance rules,
+provenance hints, and legacy upgrade. `references/placeholders.md` lists every
 template token with examples. `references/profile-contract.md` defines how to
 build or extend a profile (`profiles/<name>/profile.json` + optional
 `hooks.py`), with `profiles/time` as the worked example. Validate a profile
-with `python scripts/profile_check.py <name>`.
+with `python scripts/profile_check.py <name>` and templates with
+`python scripts/template.py check <id>`.

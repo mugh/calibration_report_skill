@@ -1,0 +1,47 @@
+# Suggested input for template/check (general-default (general))
+profile: general
+result_mode: deviation
+unit: °C
+quantity: Temperature
+input_type: TC Type J
+nama: THERMOMETER
+merek: WIKA
+tipe: EN13190
+sn: 1915301952
+range: 0 - 160 deg C
+lokasi: On Site
+pelanggan: PT Dirgantara Indonesia
+alamat: DM-ST
+trm: 2026-11-20
+tgl: 2026-11-20
+tek: Wahyu Nanda Winasis
+app: Rizki Ramadhana
+ref: -
+baro: N/A
+grav: N/A
+footnote: * Setpoint not part of accreditation scope
+res: 0.1
+std: [{"nomet":"71355","nama":"Chill Oil Bath Thamson TV12LT","role":"standard","no_cer":"621-001/MET/05/06/2026","due":"2027-05-07","allowed":"Y","traceable":"KAN LK-042-IDN","resolusi":0.01,"cert_U":2.7,"cert_k":2,"drift":0.01,"uniformity":0.74,"stability":0.09,"corrections":[{"setpoint":-20,"koreksi":-0.22},{"setpoint":30,"koreksi":1.0},{"setpoint":80,"koreksi":1.27}]}]
+env_alat: [{"nomet":"919892","nama":"Digital Thermohygro Lab Temp","role":"environment","no_cer":"23-003/MET/05/01/2026","due":"2027-01-07","allowed":"Y","traceable":"KAN LK-042-IDN"}]
+env_t: 23.1 23.2 23.1
+env_t_unit: deg C
+env_t_res: 0.01
+env_t_cert_u: 1.234
+env_t_cert_k: 2
+env_rh: 55 56 55
+env_rh_unit: %RH
+env_rh_res: 0.1
+env_rh_cert_u: 3.8
+env_rh_cert_k: 2
+components: [{"name":"Resolution UUT","type":"B","distribution":"rectangular","source":"uut_resolution","c":1},{"name":"Certificate standard","type":"B","distribution":"normal","source":"std_cert","c":1},{"name":"Resolution standard","type":"B","distribution":"rectangular","source":"std_resolution","c":1},{"name":"Drift standard","type":"B","distribution":"rectangular","source":"std_drift","c":1},{"name":"Uniformity","type":"B","distribution":"rectangular","source":"std_uniformity","c":1},{"name":"Stability","type":"B","distribution":"rectangular","source":"std_stability","c":1}]
+cmc: [{"lo":0,"hi":600,"u":0.37}]
+options: {"skip_blocked_points":false}
+lab: {"procedure":"IK-T006 Rev 4","doc_no":"","accreditation":"KAN LK-042-IDN"}
+tol: 1.0
+[T 919974]
+id: 919974
+sp inst std1 std2 std3
+10 10 6.59 6.6 6.8
+20 20 17.83 17.85 17.86
+30 30 28.1 28.25 28.3
+40 40 38.3 38.35 38.36

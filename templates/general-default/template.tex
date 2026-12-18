@@ -1,0 +1,120 @@
+% kalibrasi-template: id=general-default profile=general variant=default
+% Base calibration certificate template (neutral, two pages, no logo).
+% Placeholders use {{TOKEN}} and are replaced in text mode.
+% [[ROWS_BEGIN]] ... [[ROWS_END]] repeats the enclosed table row.
+\documentclass[10pt]{article}
+\usepackage[a4paper,top=1.8cm,bottom=1.5cm,left=1.8cm,right=1.8cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{array}
+\usepackage{tabularx}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\pagestyle{empty}
+\renewcommand{\arraystretch}{1.15}
+\begin{document}
+\fontsize{8.5pt}{10.5pt}\selectfont
+
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{3.0cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{3.0cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Instrument} & {{NAMA}} & \textbf{Resolution} & {{RESOLUSI}} \\ \hline
+\textbf{Manufacture} & {{MEREK}} & \textbf{Nomet} & {{NOMET}} \\ \hline
+\textbf{Range} & {{RANGE}} & \textbf{User} & {{PELANGGAN}} \\ \hline
+\textbf{Serial Number} & {{SN}} & \textbf{Location} & {{ALAMAT}} \\ \hline
+\textbf{Type} & {{TIPE}} & \textbf{Date Received} & {{TGL_TERIMA}} \\ \hline
+\textbf{Cal. Location} & {{LOKASI}} & \textbf{Cal. Date} & {{TGL_KAL}} \\ \hline
+\textbf{Set Point} & {{SETPOINT}} & \textbf{Standard} & {{STD_LIST}} \\ \hline
+\textbf{Certificate No.} & {{CERT_NO}} & \textbf{Reference} & {{REFERENSI}} \\ \hline
+\end{tabularx}
+
+\vspace{2pt}
+
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{3.0cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{3.0cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Room Temp.} & {{SUHU}} & \textbf{Humidity} & {{RH}} \\ \hline
+\textbf{Barometer} & {{BARO}} & \textbf{Gravitation} & {{GRAV}} \\ \hline
+\end{tabularx}
+
+\vspace{4pt}
+{\centering\textbf{Measure {{BESARAN}} \quad|\quad Resolution: {{RESOLUSI}} \quad|\quad Input Type: {{INPUT_TYPE}}}\par}
+\vspace{4pt}
+
+\begin{tabularx}{\textwidth}{|>{\centering\arraybackslash}X|>{\centering\arraybackslash}X|>{\centering\arraybackslash}X|>{\centering\arraybackslash}X|>{\centering\arraybackslash}X|>{\centering\arraybackslash}X|}
+\hline
+\textbf{STD Reading ({{UNIT}})} & \textbf{Inst ({{UNIT}})} & \textbf{STD Corr Factor ({{UNIT}})} & \textbf{Corrected STD ({{UNIT}})} & \textbf{{{RESULT_LABEL}} ({{UNIT}})} & \textbf{Uncer @95\% K=2 ({{UNIT}})} \\ \hline
+[[ROWS_BEGIN]]
+{{R1_STD}} & {{R1_UUT}} & {{R1_CORR}} & {{R1_CSTD}} & {{R1_RES}} & {{R1_UNC}} \\ \hline
+[[ROWS_END]]
+\end{tabularx}
+
+\vspace{2pt}
+{\small\itshape {{FOOTNOTE}}\par}
+
+\vspace{6pt}
+{\centering\textbf{Instrument Used For Calibration}\par}
+{\centering {{INSTRUMEN}}\par}
+
+\vspace{3pt}
+{\centering\textbf{Specification Used for Calibration}\par}
+{\centering {{PROSEDUR}}\par}
+{\centering {{TOLERANSI}}\par}
+
+\vspace{3pt}
+{\centering\textbf{{{CONFORMITY}}}\par}
+{\centering\small {{RULE}}\par}
+
+\vspace{6pt}
+\begin{tabularx}{\textwidth}{|>{\centering\arraybackslash}X|>{\centering\arraybackslash}X|}
+\hline
+\textbf{Calibrated \& Checked By} & \textbf{Approved By} \\ \hline
+{{TEKNISI}} & {{APPROVER}} \\ \hline
+\rule{0pt}{1.2cm} & \rule{0pt}{1.2cm} \\ \hline
+\end{tabularx}
+
+\vspace{4pt}
+{\centering\footnotesize The report shall not be reproduced except in full without approval of the laboratory can provide assurance that parts of a report are not taken out of context.\par}
+{\footnotesize {{DOC_NO}}\par}
+
+\newpage
+{\centering\fontsize{11pt}{13pt}\selectfont\textbf{REKAMAN DATA MENTAH KALIBRASI}\par}
+\vspace{4pt}
+
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{3.1cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{3.0cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Tanggal terima} & {{TGL_TERIMA}} & \textbf{Pembuat} & {{MEREK}} \\ \hline
+\textbf{Nama Perusahaan} & {{PELANGGAN}} & \textbf{Type / Model} & {{TIPE}} \\ \hline
+\textbf{Alamat} & {{ALAMAT}} & \textbf{Nomor Seri} & {{SN}} \\ \hline
+\textbf{Nama Alat} & {{NAMA}} & \textbf{Kapasitas} & {{RANGE}} \\ \hline
+\textbf{Prosedur Kalibrasi} & {{PROSEDUR}} & \textbf{Resolusi} & {{RESOLUSI}} \\ \hline
+\textbf{Temperatur Ruangan} & {{SUHU}} & \textbf{Kelembaban} & {{RH}} \\ \hline
+\textbf{Nomor Metrologi} & {{NOMET}} & \textbf{Kalibrator} & {{STD_LIST}} \\ \hline
+\end{tabularx}
+
+\vspace{6pt}
+\begin{tabularx}{\textwidth}{|>{\centering\arraybackslash}p{0.8cm}|>{\centering\arraybackslash}p{1.8cm}|>{\centering\arraybackslash}X|>{\centering\arraybackslash}p{1.7cm}|>{\centering\arraybackslash}p{2.1cm}|>{\centering\arraybackslash}p{2.1cm}|>{\centering\arraybackslash}p{2.1cm}|}
+\hline
+\textbf{No} & \textbf{Set Point} & \textbf{Alat} & \textbf{Resolusi} & \textbf{Standard 1} & \textbf{Standard 2} & \textbf{Standard 3} \\ \hline
+[[ROWS_BEGIN]]
+{{R1_NO}} & {{R1_SP}} & {{R1_UUT_RAW}} & {{R1_RESO}} & {{R1_S1}} & {{R1_S2}} & {{R1_S3}} \\ \hline
+[[ROWS_END]]
+\end{tabularx}
+
+\vspace{6pt}
+\textbf{Kalibrator Yang Dipergunakan :}
+
+{{INSTRUMEN}}
+
+\vspace{3pt}
+\textbf{Specification Used for Calibration}
+
+{{PROSEDUR}}
+
+\vspace{8pt}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}X|>{\centering\arraybackslash}X|}
+\hline
+\textbf{Dikalibrasi Oleh :} & \\ \hline
+Nama & {{TEKNISI}} \\ \hline
+Paraf & \rule{0pt}{1.2cm} \\ \hline
+\end{tabularx}
+
+\end{document}

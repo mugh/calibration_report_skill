@@ -144,6 +144,32 @@ def check(folder):
                 "manifest tokens.scalars not produced by any test: "
                 + ", ".join(missing)
             )
+    # Registry templates owned by this profile must pass the template contract.
+    try:
+        import template_registry
+    except Exception as exc:
+        errors.append(f"template registry unavailable: {exc}")
+        template_registry = None
+    if template_registry is not None:
+        os.environ.setdefault("KALIBRASI_TEMPLATE_DEV", "1")
+        for tid in template_registry.list_registry_ids():
+            path = template_registry.registry_template(tid)
+            try:
+                owner = template_registry.template_profile(path)
+            except Exception as exc:
+                errors.append(f"template {tid}: cannot read profile: {exc}")
+                continue
+            if owner != manifest.get("name"):
+                continue
+            report = template_registry.check_template_file(
+                path, profile=owner, compile_check=True, check_suggested=True
+            )
+            for issue in report.get("issues", []):
+                if issue.get("severity") == "error":
+                    errors.append(
+                        f"template {tid}: [{issue.get('code')}] "
+                        f"{issue.get('message')}"
+                    )
     lock_path = os.path.join(folder, core.PROFILE_LOCK_FILE)
     if os.path.isfile(lock_path):
         locked, info = core.verify_profile_lock(folder, manifest)

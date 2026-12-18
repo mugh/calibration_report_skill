@@ -22,14 +22,23 @@ profiles/<name>/
   notes.md              # assumptions and limitations
 ```
 
+Production templates are registered separately under
+`templates/<id>/template.tex` with `template.lock.json` and
+`input.suggested.txt`. `profile.lock.json` (when present) hashes the profile
+folder including `profiles/<name>/templates/*`; template locks are separate
+and belong to the template registry.
+
 Validate with:
 
 ```bash
 python scripts/profile_check.py time
 ```
 
-The checker verifies manifest fields, schema version, hook functions, and
-runs every `tests/*.json` input through `compute.py`.
+The checker verifies manifest fields, schema version, hook functions, runs
+every `tests/*.json` input through `compute.py`, and runs the full template
+check on registry templates owned by that profile (tokens/markers, core +
+profile registry, compile, leftover tokens, LaTeX errors, missing glyphs,
+overfull boxes, suggested TXT).
 
 ## Manifest `profile.json`
 
@@ -129,16 +138,18 @@ uses the generic four-part sheet on the profile `sections`.
 ## Profile lifecycle and locking
 
 Core software `general` has its own release lock: `release.lock.json` at the
-skill root hashes `VERSION`, `scripts/compute.py`, `scripts/render.py`,
-`scripts/calc.py`, and `assets/base_template.tex`. After editing core files,
-run tests/review and `python scripts/release_lock.py --approver "<name>"`.
-`KALIBRASI_DEV=1` bypasses the core gate for development only.
+skill root hashes `VERSION` and the core runtime scripts/templates listed in
+`compute.CORE_RUNTIME_FILES`. After editing core files, run tests/review,
+bump `VERSION`, re-lock templates with
+`python scripts/template.py sync <ids> --approver "<name>"`, then run
+`python scripts/release_lock.py --approver "<name>"`. `KALIBRASI_DEV=1`
+bypasses the core gate for development only.
 
 - **Development phase**: an AI agent may create or edit the profile folder.
   Test with `KALIBRASI_PROFILE_DEV=1` or `profile_check.py`.
 - **Verification**: `python scripts/profile_check.py <name>` must pass (manifest,
-  hooks, token registry, sample tests). Review formulas and sample output
-  manually.
+  hooks, token registry, sample tests, owned registry templates). Review
+  formulas and sample output manually.
 - **Approval & lock**: a human runs
   `python scripts/profile_lock.py <name> --approver "<human name>"`. This
   writes `profile.lock.json` with `approved_by`, `approved_at`, version, and
@@ -147,8 +158,18 @@ run tests/review and `python scripts/release_lock.py --approver "<name>"`.
 - **Production gate**: `compute.py` blocks unlocked profiles and profiles whose
   locked files changed. `KALIBRASI_PROFILE_DEV=1` is development-only and must
   not be used to issue reports.
-- **Immutability**: after locking, do not edit profile runtime files. Make a new
-  version, re-check, human-review, and re-lock.
+- **Templates**: register presentation templates under `templates/<id>/`
+  with `template.py new <id> --profile <name> [--variant <v>]`, validate with
+  `template.py check <id>`, preview with `template.py preview <id>`, and have a
+  human approve with `template.py sync <id> --approver "<human name>"`. This
+  writes `template.lock.json` (profile, variant, template/suggested hashes,
+  tokens, checker version, approver). `render.py`/`preflight.py` reject
+  unregistered, unlocked, changed, or wrong-profile templates unless
+  `KALIBRASI_TEMPLATE_DEV=1` (or `KALIBRASI_DEV=1`). Template locks are
+  separate from `profile.lock.json` and `release.lock.json`. `template.py
+  preview` always renders a marked `PREVIEW / DRAFT - NOT A CERTIFICATE`.
+- **Immutability**: after locking, do not edit profile or template runtime
+  files. Make a new version, re-check, human-review, and re-lock.
 
 Every calculation sheet footer prints a version stamp from the result
 (`software.version`, optional git commit, `profile_version`, `profile_lock`
@@ -174,11 +195,16 @@ keep this contract generic.
    - Add `profile_tokens` for profile-specific template placeholders.
 4. Add at least one input in `tests/` and document expected values in
    `notes.md` (hand calculation for at least one point).
-5. Add templates under `templates/` (`.tex`) if presentation differs. Use
-   `profile_tokens` plus normal core tokens. Document exact row counts.
+5. Add templates under `profiles/<name>/templates/` (`.tex`) if presentation
+   differs. Use `profile_tokens` plus normal core tokens. Document exact row
+   counts. Register production templates with
+   `python scripts/template.py new <id> --profile <name> [--variant v]`, then
+   `template.py check <id>` and `template.py preview <id>`.
 6. Run `python scripts/profile_check.py <name>` until OK.
 7. A human reviews the formulas, components, tokens, and sample output; then
    locks the profile with
-   `python scripts/profile_lock.py <name> --approver "<human name>"`.
+   `python scripts/profile_lock.py <name> --approver "<human name>"` and
+   approves each template with
+   `python scripts/template.py sync <id> --approver "<human name>"`.
    Never edit locked runtime files; create a new version and re-lock.
 8. Update this contract only if you add a new hook or result field.

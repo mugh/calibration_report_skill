@@ -12,6 +12,13 @@ stripped, so a placeholder inside a comment is ignored. LaTeX-escaped
 placeholder/marker forms such as `\{\{TOKEN\}\}`, `[[SECTION\_BEGIN]]`, and
 hidden groups like `{\tiny[[SECTION_BEGIN]]\n}\\` are normalized automatically.
 
+Production templates are registered and human-locked via
+`python scripts/template.py` (`new/check/preview/sync`); see the template
+registry section in `SKILL.md` and `references/txt-format.md` for the compact
+TXT input format. `template.py check` rejects unknown/malformed tokens,
+unbalanced markers, leftover tokens, compile errors, missing glyphs, and
+overfull boxes, and verifies `input.suggested.txt` and `template.lock.json`.
+
 ## 1. Scalar tokens
 
 | Token | Filled with | Notes |

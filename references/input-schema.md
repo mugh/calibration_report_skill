@@ -1,5 +1,11 @@
 # Input schema and arithmetic
 
+Compact `[G]/[T]/[S]` TXT input (see `references/txt-format.md`) is the
+preferred authoring format; `txt_input.py` translates it into this JSON shape.
+TXT-parsed input may carry a `_txt` provenance block (`keys`, `key_uses`,
+`tables`, `columns`) used only by `preflight.py` for TXT key/column hints;
+compute/render ignore it. JSON input remains fully supported without `_txt`.
+
 ## Top level
 
 | Field | Type | Notes |

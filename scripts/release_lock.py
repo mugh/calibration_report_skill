@@ -25,6 +25,7 @@ os.environ["KALIBRASI_PROFILE_DEV"] = "1"
 
 import compute  # noqa: E402
 import profile_check  # noqa: E402
+import template_registry  # noqa: E402
 
 
 def run_checks():
@@ -54,6 +55,24 @@ def run_checks():
             if os.path.isfile(os.path.join(folder, "profile.json")):
                 for item in profile_check.check(folder):
                     errors.append(f"profile {name}: {item}")
+    # Registry templates must pass the full contract and be human-locked.
+    os.environ["KALIBRASI_TEMPLATE_DEV"] = "1"
+    for tid in template_registry.list_registry_ids():
+        path = template_registry.registry_template(tid)
+        report = template_registry.check_template_file(
+            path, compile_check=True, check_suggested=True
+        )
+        for issue in report.get("issues", []):
+            if issue.get("severity") == "error":
+                errors.append(
+                    f"template {tid}: [{issue.get('code')}] "
+                    f"{issue.get('message')}"
+                )
+        if report.get("ok") and not report.get("locked"):
+            errors.append(
+                f"template {tid}: not locked; run `python scripts/template.py "
+                f"sync {tid} --approver \"<name>\"` after human review"
+            )
     return errors
 
 

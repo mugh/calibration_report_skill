@@ -82,6 +82,45 @@ SKIP_MISSING_PATTERNS = (
     r"(?:PCTERR|PCTRES)",
 )
 
+# Core template token -> canonical TXT metadata key (see references/txt-format.md).
+TXT_TOKEN_KEYS = {
+    "NOMET": ("id",),
+    "NAMA": ("nama",),
+    "MEREK": ("merek",),
+    "TIPE": ("tipe",),
+    "SN": ("sn",),
+    "RANGE": ("range",),
+    "RESOLUSI": ("res",),
+    "TGL_KAL": ("tgl",),
+    "TGL_TERIMA": ("trm",),
+    "TEKNISI": ("tek",),
+    "APPROVER": ("app",),
+    "PELANGGAN": ("pelanggan",),
+    "ALAMAT": ("alamat",),
+    "LOKASI": ("lokasi",),
+    "REFERENSI": ("ref",),
+    "ADDITIONAL_REFERENCE": ("add",),
+    "REFERENSI_TAMBAHAN": ("add",),
+    "CERT_NO": ("cert_no",),
+    "NO_CERT": ("cert_no",),
+    "UUT_NO_CERT": ("no_cer",),
+    "QUANTITY": ("quantity",),
+    "BESARAN": ("quantity",),
+    "INPUT_TYPE": ("input_type",),
+    "PROSEDUR": ("prosedur",),
+    "DOC_NO": ("doc_no",),
+    "FOOTNOTE": ("footnote",),
+    "BARO": ("baro",),
+    "GRAV": ("grav",),
+    "SUHU": ("env_t",),
+    "RH": ("env_rh",),
+    "STD_LIST": ("std",),
+    "INSTRUMEN": ("std",),
+    "INSTRUMEN_KOREKSI": ("std",),
+    "INSTRUMEN_ENV": ("env_alat",),
+    "TOLERANSI": ("tol",),
+}
+
 
 def build_values_for_template(data, result, section=None, tokens=()):
     """Return (values, row_limits, group_limits, multiple_sections)."""
@@ -195,6 +234,181 @@ def hint_for(token):
     )
 
 
+def _txt_meta(data):
+    txt = data.get("_txt")
+    return txt if isinstance(txt, dict) else None
+
+
+def _txt_key_lookup(txt, keys):
+    keys_info = (txt or {}).get("keys") or {}
+    for key in keys:
+        if key in keys_info:
+            item = keys_info[key]
+            return key, item
+    return None, None
+
+
+def txt_hint_for(token, txt):
+    """Return a TXT-specific missing-data hint, or None for non-TXT input."""
+    if not txt:
+        return None
+    base = re.sub(r"^S\d+_", "", token)
+    keys = TXT_TOKEN_KEYS.get(base)
+    if keys:
+        found_key, info = _txt_key_lookup(txt, keys)
+        if found_key:
+            scope = info.get("scope") or "file"
+            label = info.get("scope_label") or ""
+            where = f"{scope} scope" + (f" '{label}'" if label else "")
+            return (
+                f"TXT key '{found_key}' exists at line {info.get('line')} "
+                f"({where}) but did not yield a usable value; fill in "
+                f"'{found_key}:' at file, [G], [T], or [S] scope."
+            )
+        return (
+            f"TXT is missing metadata key '{keys[0]}'; add "
+            f"'{keys[0]}: <value>' at file, [G], [T], or [S] scope "
+            "(aliases such as res/std/tol/tgl_kal are accepted)."
+        )
+
+    row = re.fullmatch(r"R(\d+)_([A-Z0-9_]+)", base)
+    if row:
+        suffix = row.group(2)
+        columns = txt.get("columns") or {}
+        tables = txt.get("tables") or []
+        if suffix == "SP":
+            if not columns.get("sp"):
+                return (
+                    "TXT has no setpoint column; add a data table under "
+                    "[T] or [S] with whitespace header 'sp inst std' and rows."
+                )
+        elif suffix in ("UUT",) or re.fullmatch(r"U\d+", suffix):
+            if not columns.get("inst"):
+                return (
+                    "TXT data table has no 'inst' column; add columns "
+                    "'inst' (or inst1 inst2 ...) to the table header and one "
+                    "reading per row."
+                )
+            if columns.get("inst", 0) == 0:
+                return (
+                    "TXT data table has no 'inst' column; add 'inst' to the "
+                    "table header."
+                )
+        elif suffix in ("STD", "CSTD") or re.fullmatch(r"S\d+", suffix):
+            if not columns.get("std"):
+                return (
+                    "TXT data table has no 'std' column; add 'std' (or "
+                    "std1 std2 ...) to the table header, or provide a "
+                    "'std: [...]' JSON key for standard identities."
+                )
+            if columns.get("std", 0) == 0:
+                return (
+                    "TXT data table has no 'std' column; add 'std' to the "
+                    "table header."
+                )
+        if tables:
+            first = tables[0]
+            return (
+                f"TXT data table at line {first.get('line')} has header "
+                f"{' '.join(first.get('header') or [])} with "
+                f"{first.get('rows')} row(s); check that every row has all "
+                "columns filled and enough rows/slots for this token."
+            )
+        return (
+            "TXT has no data table; add a whitespace table header such as "
+            "'sp inst std' followed by one row per setpoint under [T] or [S]."
+        )
+
+    if re.search(r"_\d+_[A-Z0-9_]+$", base):
+        return (
+            "Profile row token; supply the profile data in TXT with a 'points: "
+            "[...]' JSON key (or a supported data table) inside [T]/[S] scope."
+        )
+    return None
+
+
+def blocker_txt_hints(blockers, txt):
+    """Map compute blockers to TXT key/column hints when input came from TXT."""
+    if not txt:
+        return []
+    hints = []
+    columns = txt.get("columns") or {}
+    tables = txt.get("tables") or []
+    for blocker in blockers or []:
+        low = str(blocker).lower()
+        hint = None
+        if "point" in low:
+            if tables:
+                first = tables[0]
+                hint = (
+                    f"TXT data table at line {first.get('line')} has header "
+                    f"{' '.join(first.get('header') or [])} and "
+                    f"{first.get('rows')} row(s); add rows under [S]/[T] or "
+                    "supply a 'points: [...]' JSON key in [S]/[T] scope."
+                )
+            else:
+                hint = (
+                    "TXT has no data table; add a whitespace table header "
+                    "'sp inst std' with rows under [T] or [S], or add a "
+                    "'points: [...]' JSON key in [S]/[T] scope."
+                )
+        elif "frequency" in low or "generator" in low:
+            hint = (
+                "Add the frequency generator to a 'std: [...]' JSON list at "
+                "[T]/[G]/file scope (nomet, function/role metadata, "
+                "corrections) and list the standard in the data table."
+            )
+        elif "counter" in low or "timer" in low:
+            hint = (
+                "Add the counter/timer to a 'std: [...]' JSON list at "
+                "[T]/[G]/file scope (function counter_timer, corrections) "
+                "and list the standard in the data table."
+            )
+        elif "standard" in low or "std" in low:
+            hint = (
+                "Add or fix the 'std: [...]' JSON list at [T]/[G]/file scope "
+                "(standard identity, due date, corrections); 'std' table "
+                "columns carry only readings."
+            )
+        elif "tol" in low or "tolerance" in low:
+            hint = (
+                "Add 'tol: <number>' (or 'tol: <n>% of setpoint', or JSON) at "
+                "file/[G]/[T] scope; a [S] 'tol' overrides it per section."
+            )
+        elif "presentation" in low or "variant" in low:
+            hint = "Add 'presentation: <variant>' at file/[G]/[T] scope."
+        elif "temperature" in low or "suhu" in low or "humidity" in low or "environment" in low:
+            hint = (
+                "Add 'suhu:' and/or 'rh:' reading lists at file/[G]/[T] scope "
+                "(space-separated numbers)."
+            )
+        elif "component" in low or "uncertainty" in low:
+            hint = (
+                "Add 'components: [...]' JSON at file/[G]/[T]/[S] scope for "
+                "the uncertainty budget."
+            )
+        elif "unit" in low or "quantity" in low or "result_mode" in low:
+            hint = (
+                "Add 'unit:', 'quantity:', and/or 'result_mode:' metadata "
+                "keys at file/[G]/[T] scope (optionally overridden in [S])."
+            )
+        else:
+            if columns:
+                hint = (
+                    "Check the TXT metadata keys and data table columns "
+                    f"(sp={columns.get('sp')}, inst={columns.get('inst')}, "
+                    f"std={columns.get('std')}); fill or add the missing key "
+                    "or table column."
+                )
+            else:
+                hint = (
+                    "Check the TXT metadata keys (key: value) and add a data "
+                    "table with 'sp inst std' columns if readings are needed."
+                )
+        hints.append({"blocker": str(blocker), "txt_hint": hint})
+    return hints
+
+
 def check_template(data, result, template, section=None):
     template = os.path.abspath(template)
     source = render.load_template(template)
@@ -206,6 +420,8 @@ def check_template(data, result, template, section=None):
     )
     missing = []
     warnings = []
+    txt = _txt_meta(data)
+    input_format = "txt" if txt else "json"
     if multiple and os.path.abspath(template) == os.path.abspath(render.BASE):
         missing.append({
             "token": "(base template)",
@@ -219,6 +435,7 @@ def check_template(data, result, template, section=None):
         return {
             "ok": False,
             "template": template,
+            "input_format": input_format,
             "missing": missing,
             "warnings": warnings,
             "tokens_checked": len(tokens),
@@ -227,26 +444,34 @@ def check_template(data, result, template, section=None):
     for token in tokens:
         if token_trimmed(token, limits, group_limits):
             continue
+        txt_hint = txt_hint_for(token, txt)
         if token not in values:
-            missing.append({
+            entry = {
                 "token": token,
                 "issue": "unknown_token",
                 "hint": hint_for(token),
-            })
+            }
+            if txt_hint:
+                entry["txt_hint"] = txt_hint
+            missing.append(entry)
             continue
         value = str(values[token]).strip()
         if value in ("-", "N/A"):
             if any(re.search(pattern, token) for pattern in SKIP_MISSING_PATTERNS):
                 continue
-            missing.append({
+            entry = {
                 "token": token,
                 "issue": "missing_value",
                 "value": value,
                 "hint": hint_for(token),
-            })
+            }
+            if txt_hint:
+                entry["txt_hint"] = txt_hint
+            missing.append(entry)
     return {
         "ok": not missing,
         "template": template,
+        "input_format": input_format,
         "missing": missing,
         "warnings": warnings,
         "tokens_checked": len(tokens),
@@ -267,12 +492,35 @@ def main():
     with open(args.result, encoding="utf-8-sig") as handle:
         result = json.load(handle)
 
+    import template_registry
+    try:
+        args.template = template_registry.resolve_template_ref(args.template)
+    except SystemExit:
+        args.template = os.path.abspath(args.template)
+    template_profile = (
+        data.get("profile") or result.get("profile") or "general"
+    )
+    gate_ok, gate_info = template_registry.verify_template(
+        args.template, template_profile
+    )
+    if not gate_ok:
+        raise SystemExit(
+            "Template is not approved for production: " + str(gate_info)
+        )
+
+    txt = _txt_meta(data)
     if not result.get("ok"):
-        print(json.dumps({
+        blockers = result.get("blockers", [])
+        payload = {
             "ok": False,
             "result_ok": False,
-            "blockers": result.get("blockers", []),
-        }, indent=2, ensure_ascii=False))
+            "input_format": "txt" if txt else "json",
+            "blockers": blockers,
+        }
+        hints = blocker_txt_hints(blockers, txt)
+        if hints:
+            payload["hints"] = hints
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
         raise SystemExit(2)
 
     report = check_template(data, result, args.template, args.section)

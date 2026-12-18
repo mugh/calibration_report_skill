@@ -1,0 +1,83 @@
+% kalibrasi-template: id=time-count_up profile=time variant=count_up
+% Generated starter template for laporan-kalibrasi.
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,top=1.6cm,bottom=1.5cm,left=1.6cm,right=1.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{array}
+\usepackage{tabularx}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\pagestyle{empty}
+\begin{document}
+{\centering\Large\bfseries LAPORAN KALIBRASI \par}
+\vspace{4pt}
+[[SECTION_BEGIN]]
+{\centering\textbf{Bagian {{S1_NO}}: {{S1_LABEL}} ({{S1_QUANTITY}}, {{S1_UNIT}})}\par}
+\vspace{3pt}
+\begin{tabularx}{\textwidth}{|p{3.8cm}|X|p{3.8cm}|X|}
+\hline
+\textbf{Instrument} & {{NAMA}} & \textbf{Nomet} & {{NOMET}} \\ \hline
+\textbf{Manufacture} & {{MEREK}} & \textbf{Type} & {{TIPE}} \\ \hline
+\textbf{Serial no.} & {{SN}} & \textbf{Range} & {{RANGE}} \\ \hline
+\textbf{Resolution} & {{RESOLUSI}} & \textbf{Cal. date} & {{TGL_KAL}} \\ \hline
+\textbf{Received} & {{TGL_TERIMA}} & \textbf{Location} & {{LOKASI}} \\ \hline
+\textbf{User} & {{PELANGGAN}} & \textbf{Address} & {{ALAMAT}} \\ \hline
+\textbf{Technician} & {{TEKNISI}} & \textbf{Approver} & {{APPROVER}} \\ \hline
+\textbf{Reference} & {{REFERENSI}} & \textbf{Add. ref.} & {{ADDITIONAL_REFERENCE}} \\ \hline
+\textbf{Cert. no.} & {{CERT_NO}} & \textbf{UUT cert no.} & {{UUT_NO_CERT}} \\ \hline
+\textbf{Standards} & {{STD_LIST}} & \textbf{Unit} & {{UNIT}} \\ \hline
+\textbf{Procedure} & {{PROSEDUR}} & \textbf{Tolerance} & {{TOLERANSI}} \\ \hline
+\textbf{Conformity} & {{CONFORMITY}} & \textbf{Input type} & {{INPUT_TYPE}} \\ \hline
+\end{tabularx}
+\vspace{4pt}
+\begin{tabularx}{\textwidth}{|c|c|c|c|c|c|}
+\hline
+\textbf{SP} & \textbf{STD} & \textbf{UUT} & \textbf{CORR} & \textbf{RESULT} & \textbf{U} \\ \hline
+[[ROWS_BEGIN]]
+{{S1_R1_SP}} & {{S1_R1_STD}} & {{S1_R1_UUT}} & {{S1_R1_CORR}} & {{S1_R1_RES}} & {{S1_R1_UNC}} \\ \hline
+[[ROWS_END]]
+\end{tabularx}
+\vspace{3pt}
+{\small \textbf{Environment:} {{SUHU}} / {{RH}}; \textbf{Standards:} {{INSTRUMEN}}\par}
+{\small \textbf{Result:} {{S1_CONFORMITY}}\par}
+[[SECTION_END]]
+\section*{Profile time (count\_up)}
+{\footnotesize
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{5.6cm}|X|>{\raggedright\arraybackslash}p{5.6cm}|X|}
+\hline
+\textbf{ABSOLUTE ACCURACY} & {{ABSOLUTE_ACCURACY}} & \textbf{ABSOLUTE ACCURACY S PER MIN} & {{ABSOLUTE_ACCURACY_S_PER_MIN}} \\ \hline
+\textbf{PROSEDUR} & {{PROSEDUR}} & \textbf{REFERENSI} & {{REFERENSI}} \\ \hline
+\textbf{RELATIVE ACCURACY} & {{RELATIVE_ACCURACY}} & \textbf{RELATIVE ACCURACY PCT} & {{RELATIVE_ACCURACY_PCT}} \\ \hline
+\textbf{RESOLUSI} & {{RESOLUSI}} & \textbf{TIME CORRECTION} & {{TIME_CORRECTION}} \\ \hline
+\textbf{TIME DURATION} & {{TIME_DURATION}} & \textbf{TIME FREQUENCY} & {{TIME_FREQUENCY}} \\ \hline
+\textbf{TIME F EFF} & {{TIME_F_EFF}} & \textbf{TIME PERIOD CORRECTION} & {{TIME_PERIOD_CORRECTION}} \\ \hline
+\textbf{TIMING ACCURACY} & {{TIMING_ACCURACY}} & \textbf{TOLERANCE VALUE} & {{TOLERANCE_VALUE}} \\ \hline
+\textbf{TOLERANSI} & {{TOLERANSI}} & \textbf{U95} & {{U95}} \\ \hline
+\textbf{UNCERTAINTY} & {{UNCERTAINTY}} & & \\ \hline
+\end{tabularx}\par}
+\subsection*{SEC}
+\begin{tabularx}{\textwidth}{|X|X|}
+\hline
+\textbf{SP} & \textbf{DEV} \\ \hline
+[[ROWS_BEGIN:SEC_]]
+{{SEC_1_SP}} & {{SEC_1_DEV}} \\ \hline
+[[ROWS_END]]
+\end{tabularx}
+\subsection*{MIN}
+\begin{tabularx}{\textwidth}{|X|X|}
+\hline
+\textbf{SP} & \textbf{DEV} \\ \hline
+[[ROWS_BEGIN:MIN_]]
+{{MIN_1_SP}} & {{MIN_1_DEV}} \\ \hline
+[[ROWS_END]]
+\end{tabularx}
+\subsection*{HOUR}
+\begin{tabularx}{\textwidth}{|X|X|}
+\hline
+\textbf{SP} & \textbf{DEV} \\ \hline
+[[ROWS_BEGIN:HOUR_]]
+{{HOUR_1_SP}} & {{HOUR_1_DEV}} \\ \hline
+[[ROWS_END]]
+\end{tabularx}
+\end{document}

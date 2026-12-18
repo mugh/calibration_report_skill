@@ -1125,6 +1125,11 @@ def main():
     pdf_path = os.path.abspath(args.out)
     if not pdf_path.lower().endswith(".pdf"):
         raise SystemExit("--out must be a .pdf path")
+    import template_registry
+    try:
+        args.template = template_registry.resolve_template_ref(args.template)
+    except SystemExit:
+        args.template = os.path.abspath(args.template)
     if not str(args.template).lower().endswith(".tex"):
         raise SystemExit(
             "Template must be a LaTeX .tex file; DOCX templates are no "
@@ -1135,6 +1140,15 @@ def main():
         data = json.load(handle)
     with open(args.result, encoding="utf-8-sig") as handle:
         result = json.load(handle)
+
+    template_profile = data.get("profile") or result.get("profile") or "general"
+    gate_ok, gate_info = template_registry.verify_template(
+        args.template, template_profile
+    )
+    if not gate_ok:
+        raise SystemExit(
+            "Template is not approved for production: " + str(gate_info)
+        )
 
     common, sections = normalize_sections(data)
     section_results = result.get("sections") or []
