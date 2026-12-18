@@ -1,14 +1,14 @@
 {
   "name": "calibration_report_skill",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "approved_by": "Mughni Yumashar",
   "approved_at": "2026-12-18",
-  "note": "Release 0.6.1: instrument list renders one standard per line (LaTeX newline) instead of pipe separator; docs updated",
+  "note": "Release 0.6.2: calc.py calculation sheet migrated from DOCX/officecli/Word COM to LaTeX+Tectonic; no DOCX path remains; docs updated",
   "files": {
-    "VERSION": "87b241b275c591694846560e9879f50c9da3150f854efdabd782c539772f3033",
+    "VERSION": "a466ef209f5c3aee5ff0c702e2e9d5cced4783d2a655e8ab66330f21a5557b3f",
     "scripts/compute.py": "6416894372214967fb990b32655be9c740ac147a1b541a394c543b98d4f92556",
-    "scripts/render.py": "608b595833efccecd8a551d7de98143ce22e7db9fb89a7beeb5136a788f0f3c8",
-    "scripts/calc.py": "158931287caaecb7a3cfa63e6d92098584e985d80d052cb15e5462eff251a0eb",
+    "scripts/render.py": "93247389542e2e18d60b8796cd0920d17b8cc9611f3e9c6cc3f3c040900177f2",
+    "scripts/calc.py": "a23168bf06746a2737adf33e159db2c6b33deded9eb9950956c6584824b4af49",
     "scripts/preflight.py": "7f672bfc48beb0897b1e0a38db11c1004d5eaef5636cc1ec1f9d3f4a3b2017a9",
     "assets/base_template.tex": "9499f3d5d0a9095aa0da92a1dbc523c321b401658430e9ac4236a629f0aeccd7",
     "assets/logo_iso17025.png": "f08d40fcebd50ed24fa3ba9b3c31a8d2917383fa5ebbc20de7b5e15acdde6030"

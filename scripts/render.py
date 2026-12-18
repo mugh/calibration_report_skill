@@ -23,23 +23,12 @@ import subprocess
 import sys
 import tempfile
 from datetime import date
-from pathlib import Path
 
 from compute import normalize_sections, require_release_lock, section_view
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 BASE = os.path.join(ROOT, "assets", "base_template.tex")
-OFFICECLI = os.environ.get("OFFICECLI") or (
-    shutil.which("officecli")
-    or shutil.which("officecli.exe")
-    or (
-        r"C:\Users\MUGHN\.config\opencode\bin\officecli.exe"
-        if os.path.exists(r"C:\Users\MUGHN\.config\opencode\bin\officecli.exe")
-        else "officecli"
-    )
-)
-
 MAX_ROWS = 10
 MAX_RAW_SLOTS = 10
 TECTONIC_TIMEOUT = 900
@@ -199,30 +188,6 @@ def instrument_text(standards, roles=None):
             f" - traceable through : {std.get('traceable') or '-'}"
         )
     return "\n".join(parts) if parts else "N/A"
-
-# ---------------------------------------------------------------- officecli
-# Used by calc.py for the internal calculation sheet DOCX/PDF pipeline.
-
-def run(args, check=True):
-    if not (os.path.isfile(OFFICECLI) or shutil.which(OFFICECLI)):
-        raise SystemExit(
-            "officecli not found. Install officecli and add it to PATH, or "
-            "set the OFFICECLI environment variable to the officecli "
-            "executable path. See SKILL.md Requirements."
-        )
-    result = subprocess.run(
-        [OFFICECLI, *args],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    if check and result.returncode != 0:
-        sys.stderr.write("officecli failed: " + " ".join(args) + "\n")
-        sys.stderr.write(result.stdout + result.stderr + "\n")
-        raise SystemExit(1)
-    return result
-
 
 def strip_latex_comments(text):
     """Drop unescaped ``%`` comments (including the newline they consume)."""
@@ -927,111 +892,6 @@ def render_document(template_path, values, limits, group_limits, section_count,
         "latex": latex_info,
         "has_row_blocks": "[[ROWS_BEGIN" in source,
     }
-
-
-# ---------------------------------------------------------------- calculation sheet PDF helpers
-
-def export_pdf(docx_path, pdf_path):
-    docx_path = os.path.abspath(docx_path)
-    pdf_path = os.path.abspath(pdf_path)
-    errors = []
-
-    if os.name == "nt" and shutil.which("powershell"):
-        script = f"""
-$ErrorActionPreference = 'Stop'
-$word = New-Object -ComObject Word.Application
-$word.Visible = $false
-$word.DisplayAlerts = 0
-try {{
-    $doc = $word.Documents.Open('{docx_path}', $false, $true)
-    $doc.SaveAs([ref]'{pdf_path}', [ref]17)
-    $doc.Close($false)
-}} finally {{
-    $word.Quit()
-    [System.Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null
-    Start-Sleep -Milliseconds 300
-}}
-"""
-        result = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", script],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-        if result.returncode == 0 and os.path.exists(pdf_path):
-            return
-        errors.append(
-            "Microsoft Word export failed: "
-            + (result.stdout + result.stderr).strip()[:500]
-        )
-
-    soffice = shutil.which("soffice") or shutil.which("libreoffice")
-    if soffice:
-        outdir = os.path.dirname(pdf_path)
-        os.makedirs(outdir, exist_ok=True)
-        try:
-            with tempfile.TemporaryDirectory(prefix="lo-profile-") as profile:
-                profile_uri = Path(profile).as_uri()
-                result = subprocess.run(
-                    [
-                        soffice,
-                        "--headless",
-                        "--norestore",
-                        f"-env:UserInstallation={profile_uri}",
-                        "--convert-to",
-                        "pdf",
-                        "--outdir",
-                        outdir,
-                        docx_path,
-                    ],
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=300,
-                )
-            produced = os.path.join(
-                outdir,
-                os.path.splitext(os.path.basename(docx_path))[0] + ".pdf",
-            )
-            if produced != pdf_path and os.path.exists(produced):
-                os.replace(produced, pdf_path)
-            if os.path.exists(pdf_path):
-                return
-            errors.append(
-                "LibreOffice export produced no PDF: "
-                + (result.stdout + result.stderr).strip()[:500]
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            errors.append(f"LibreOffice export failed: {exc}")
-    else:
-        errors.append("LibreOffice (soffice/libreoffice) not found")
-
-    sys.stderr.write("\n".join(errors) + "\n")
-    raise SystemExit(
-        "PDF export failed. PDF export needs Microsoft Word on Windows or "
-        "LibreOffice (soffice) on PATH. The DOCX was still written."
-    )
-
-
-def finish_pdf(docx_path, pdf_path, temp_dir):
-    """Export the PDF and remove the temporary DOCX working copy."""
-    try:
-        export_pdf(docx_path, pdf_path)
-    except SystemExit:
-        fallback = os.path.splitext(pdf_path)[0] + ".docx"
-        try:
-            shutil.copyfile(docx_path, fallback)
-            sys.stderr.write(
-                "PDF export failed; DOCX fallback kept at "
-                f"{fallback}\n"
-            )
-        except OSError:
-            pass
-        raise
-    finally:
-        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def check_raw_warnings(template_tokens, data, points, prefix="", label=""):

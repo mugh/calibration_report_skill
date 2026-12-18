@@ -21,8 +21,8 @@ In short:
 1. **The AI agent only sorts and organizes data**: reads the user's data / standard database, maps units, roles (standard vs environment), uncertainty components, sections, profile, and template into an input JSON. No manual calculation.
 2. **`compute.py` performs all calculations**: standard corrections (linear interpolation or nearest point), unit conversion, deviation/correction, GUM uncertainty, CMC, conformity, and environment budgets. Output: `result.json`. If `ok=false`, the agent shows `blockers` and stops.
 3. **`preflight.py` checks the template before rendering**: if any placeholder is unknown or resolves to `-`/`N/A` because input info is missing, the agent stops and asks the user first (not after rendering).
-4. **`render.py`** fills a LaTeX `.tex` template's placeholders, clones multi-section and row blocks, trims unused rows, and compiles the certificate PDF with Tectonic. **`calc.py`** builds the calculation evidence PDF from a temporary DOCX working copy, using a profile `calc` hook when present; that temporary DOCX is deleted after export. Only PDFs are delivered.
-5. **The AI agent performs QA on the PDFs**: checks leftover tokens and render warnings, `pdfinfo`/`pdftotext` page and content, `pdffonts` embedding, and compares sample rows against `result.json` (not recomputing by hand), then reports the PDF paths. Page rendering with `pdftoppm` is conditional—only for new/changed layouts, flagged issues, or specific suspect pages—not every page by default. Placeholder reading/preflight reads the `.tex` file directly; it does not call officecli.
+4. **`render.py`** fills a LaTeX `.tex` template's placeholders, clones multi-section and row blocks, trims unused rows, and compiles the certificate PDF with Tectonic. **`calc.py`** builds the calculation evidence PDF as LaTeX with the same Tectonic engine, using a profile `calc` hook when present; no DOCX, officecli, Word, or LibreOffice stage is used. Only PDFs are delivered.
+5. **The AI agent performs QA on the PDFs**: checks leftover tokens and render warnings, `pdfinfo`/`pdftotext` page and content, `pdffonts` embedding, and compares sample rows against `result.json` (not recomputing by hand), then reports the PDF paths. Page rendering with `pdftoppm` is conditional-only for new/changed layouts, flagged issues, or specific suspect pages-not every page by default. Placeholder reading/preflight reads the `.tex` file directly; nothing calls officecli.
 
 Profiles such as `time` are also Python code (`profiles/time/hooks.py`), called by `compute.py` / `calc.py`. An AI agent may draft a new profile **during development only**; before it is used to issue reports, the profile must pass `profile_check.py`, be reviewed and locked by a human, and carry a lock file (see **Profile lifecycle & ISO/IEC 17025**). All calculations are still executed by the scripts.
 
@@ -86,9 +86,9 @@ The checker verifies the manifest, `result_schema_version`, hook functions, toke
 
 ## Core release lock (general)
 
-`general` is the built-in core, but it is still controlled software. `release.lock.json` at the skill root records the approved release: `VERSION` and SHA-256 hashes of core runtime files (`scripts/compute.py`, `scripts/render.py`, `scripts/calc.py`, `scripts/preflight.py`, `assets/base_template.tex`, `assets/logo_iso17025.png`).
+`general` is the built-in core, but it is still controlled software. `release.lock.json` at the skill root records the approved release: `VERSION` and SHA-256 hashes of core runtime files (`scripts/compute.py`, `scripts/render.py`, `scripts/calc.py`, `assets/base_template.tex`).
 
-- `compute.py`, `render.py`, `preflight.py`, and `calc.py` verify `release.lock.json` before running and refuse an unlocked release or changed core files.
+- `compute.py`, `render.py`, and `calc.py` verify `release.lock.json` before running and refuse an unlocked release or changed core files.
 - After editing core files, run tests/review, bump `VERSION`, then lock:
   `python scripts/release_lock.py --approver "<human name>"`.
 - Development only: set `KALIBRASI_DEV=1` to bypass the core release gate while testing. Do not use it to issue reports.
@@ -132,26 +132,17 @@ If you need a calibration that `general` does not cover, you can ask another AI 
 ## Requirements
 
 1. **Python 3.8+** (standard library only, no `pip install`).
-2. **Tectonic LaTeX engine** for `render.py`. Scripts resolve:
+2. **Tectonic LaTeX engine** for `render.py` and `calc.py`. Scripts resolve:
    1. environment variable `TECTONIC`,
    2. `tectonic` on `PATH`,
    3. `~/.local/bin/tectonic`.
    Tested with Tectonic 0.17.0. The first compile downloads and caches the
    default TeX bundle, so it needs internet access once unless already cached.
-   If Tectonic is missing or compilation fails, `render.py` exits and no
-   certificate PDF is delivered.
-3. **officecli CLI** for the internal calculation-sheet DOCX used by `calc.py`.
-   Scripts resolve:
-   1. environment variable `OFFICECLI`,
-   2. `officecli` / `officecli.exe` on `PATH`,
-   3. legacy Windows path `C:\Users\MUGHN\.config\opencode\bin\officecli.exe`.
-4. **PDF export for the calculation sheet** uses:
-   - Windows: Microsoft Word + PowerShell COM (`Word.Application`), then
-   - fallback: LibreOffice headless (`soffice` / `libreoffice`).
-   Without either, `calc.py` exits with a clear message and no calculation PDF
-   is delivered; the certificate PDF does not use Word or LibreOffice.
-   PDF QA uses poppler utilities (`pdfinfo`, `pdftotext`, `pdffonts`, `pdfimages`, `pdftoppm`).
-5. **Standards database (optional)**: the agent workflow can read `supabase-lab` / Recall System. The Python scripts do not access the database; if it is unavailable, ask the user to supply standard data manually.
+   If Tectonic is missing or compilation fails, the script exits and no PDF is
+   delivered. Both certificate and calculation sheet use Tectonic directly; no
+   DOCX, officecli, Word, or LibreOffice is required.
+3. **PDF QA** uses poppler utilities (`pdfinfo`, `pdftotext`, `pdffonts`, `pdfimages`, `pdftoppm`).
+4. **Standards database (optional)**: the agent workflow can read `supabase-lab` / Recall System. The Python scripts do not access the database; if it is unavailable, ask the user to supply standard data manually.
 
 ## Installation
 
@@ -171,16 +162,6 @@ Install Tectonic and verify it is available:
 
 ```bash
 tectonic --version
-```
-
-Set the officecli path if it is not on `PATH`:
-
-```powershell
-$env:OFFICECLI = "C:\path\to\officecli.exe"
-```
-
-```bash
-export OFFICECLI=/path/to/officecli
 ```
 
 Check the example profile:

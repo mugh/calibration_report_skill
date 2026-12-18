@@ -460,9 +460,9 @@ rejected because its fixed two-page layout only holds one section.
 
 ## Calculation sheet
 
-`scripts/calc.py` builds `Laporan_<nomet>_<YYYYMMDD>_perhitungan.pdf` (from a
-temporary internal DOCX working copy, removed after export) from the same input
-and result JSON:
+`scripts/calc.py` builds `Laporan_<nomet>_<YYYYMMDD>_perhitungan.pdf` (LaTeX
+compiled with Tectonic; no DOCX or officecli stage) from the same input and
+result JSON:
 
 ```bash
 python scripts/calc.py --input input.json --result result.json \
