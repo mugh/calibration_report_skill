@@ -260,11 +260,6 @@ def load_template(path):
     return normalize_template_syntax(strip_latex_comments(source))
 
 
-def doc_tokens(path):
-    """Read ``{{TOKEN}}`` placeholders from a LaTeX ``.tex`` template."""
-    return set(TOKEN_RE.findall(load_template(path)))
-
-
 # ---------------------------------------------------------------- values
 
 def build_values(data, result):
@@ -641,10 +636,10 @@ def trim_latex_rows(text, limits, group_limits=None):
     """Remove a line whose row placeholders all point past their limits.
 
     Row blocks are expanded before this runs. Fixed LaTeX table rows still
-    auto-trim like the old DOCX rows: a line is dropped only when it carries
-    at least one R# or group placeholder and every such placeholder is
-    beyond its point/group count. Put each table row on its own source line
-    (or use a [[ROWS_BEGIN]] block) for reliable trimming.
+    auto-trim: a line is dropped only when it carries at least one R# or
+    group placeholder and every such placeholder is beyond its point/group
+    count. Put each table row on its own source line (or use a
+    [[ROWS_BEGIN]] block) for reliable trimming.
     """
     if not limits and not group_limits:
         return text
@@ -1115,8 +1110,13 @@ def main():
     parser.add_argument("--input", required=True)
     parser.add_argument("--result", required=True)
     parser.add_argument("--out", required=True, help="Output PDF path")
-    parser.add_argument("--template", default=BASE,
-                        help="LaTeX template (.tex), default assets/base_template.tex")
+    parser.add_argument(
+        "--template", default=None,
+        help=(
+            "Registry template id or .tex path; default is the profile's "
+            "registered default template (base for general)"
+        ),
+    )
     parser.add_argument("--section", default=None,
                         help="Render one section id or index from a multi-section result.")
     args = parser.parse_args()
@@ -1126,15 +1126,6 @@ def main():
     if not pdf_path.lower().endswith(".pdf"):
         raise SystemExit("--out must be a .pdf path")
     import template_registry
-    try:
-        args.template = template_registry.resolve_template_ref(args.template)
-    except SystemExit:
-        args.template = os.path.abspath(args.template)
-    if not str(args.template).lower().endswith(".tex"):
-        raise SystemExit(
-            "Template must be a LaTeX .tex file; DOCX templates are no "
-            f"longer supported: {args.template}"
-        )
 
     with open(args.input, encoding="utf-8-sig") as handle:
         data = json.load(handle)
@@ -1142,6 +1133,22 @@ def main():
         result = json.load(handle)
 
     template_profile = data.get("profile") or result.get("profile") or "general"
+    requested_template = template_registry.runtime_template_ref(
+        template_profile,
+        requested=args.template,
+        data_template=data.get("template"),
+        presentation=data.get("presentation"),
+    )
+    try:
+        args.template = template_registry.resolve_template_ref(requested_template)
+    except SystemExit:
+        args.template = os.path.abspath(requested_template)
+    if not str(args.template).lower().endswith(".tex"):
+        raise SystemExit(
+            "Template must be a LaTeX .tex file; DOCX templates are no "
+            f"longer supported: {args.template}"
+        )
+
     gate_ok, gate_info = template_registry.verify_template(
         args.template, template_profile
     )

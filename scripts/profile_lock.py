@@ -12,13 +12,11 @@ KALIBRASI_PROFILE_DEV=1 (development only).
 
 import argparse
 import datetime
-import hashlib
 import json
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import compute  # noqa: E402
@@ -59,7 +57,7 @@ def main():
         "files": files,
     }
     lock_path = os.path.join(folder, compute.PROFILE_LOCK_FILE)
-    with open(lock_path, "w", encoding="utf-8") as handle:
+    with open(lock_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(lock, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
     print(f"Profile locked: {lock_path}")

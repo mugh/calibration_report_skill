@@ -92,6 +92,47 @@ def check(folder):
                         )
                     fields = (spec or {}).get("fields") or []
                     group_fields[str(prefix)] = [str(f) for f in fields]
+    templates_spec = manifest.get("templates")
+    if templates_spec is not None:
+        try:
+            import template_registry
+            refs = []
+            if isinstance(templates_spec, str):
+                refs.append(templates_spec)
+            elif isinstance(templates_spec, dict):
+                default = templates_spec.get("default")
+                if default:
+                    refs.append(str(default))
+                variants = templates_spec.get("variants") or {}
+                if isinstance(variants, dict):
+                    for variant, item in variants.items():
+                        if isinstance(item, str):
+                            refs.append(item)
+                        elif isinstance(item, dict):
+                            ref = item.get("template") or item.get("id")
+                            if ref:
+                                refs.append(str(ref))
+                if not refs:
+                    errors.append(
+                        "manifest templates must define 'default' and/or 'variants'"
+                    )
+            else:
+                errors.append("manifest templates must be a string or object")
+            for ref in sorted(set(refs)):
+                path = template_registry.registry_template(ref)
+                if not os.path.isfile(path):
+                    errors.append(
+                        f"manifest templates references missing registry template {ref!r}"
+                    )
+                    continue
+                owner = template_registry.template_profile(path)
+                if owner != manifest.get("name"):
+                    errors.append(
+                        f"manifest templates references template {ref!r} owned by "
+                        f"profile {owner!r}, expected {manifest.get('name')!r}"
+                    )
+        except Exception as exc:
+            errors.append(f"manifest templates validation failed: {exc}")
     produced_scalars = set()
     tests_folder = os.path.join(folder, "tests")
     if os.path.isdir(tests_folder):

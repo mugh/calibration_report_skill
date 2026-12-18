@@ -3,7 +3,7 @@
   "profile": "time",
   "variant": "count_up",
   "template_sha256": "dca299ac9fe545a0904e5b7b51f59852b29995c846baabe84860e7a8d315d2d1",
-  "suggested_sha256": "622b7693d00ecfa97533e432ee1958f25fae3815bc73a06fd067c86c7bed0030",
+  "suggested_sha256": "930b24cae3133920ccd86d9c5d26bc31aedde0e764af04c99b6f447a09725e13",
   "tokens": [
     "ABSOLUTE_ACCURACY",
     "ABSOLUTE_ACCURACY_S_PER_MIN",
@@ -80,9 +80,10 @@
     "uses_section_tokens": true,
     "needs_multi_section": true
   },
-  "checker_version": "0.7.0",
-  "checked_at": "2026-12-18",
+  "checker_version": "0.7.1",
+  "checked_by": "template.py 0.7.1",
+  "checked_at": "2026-12-19",
   "approved_by": "Mughni Yumashar",
-  "approved_at": "2026-12-18",
-  "note": "Release 0.7.0 template lock"
+  "approved_at": "2026-12-19",
+  "note": "Release 0.7.1: skeleton input.suggested.txt and profile default template binding"
 }

@@ -1,47 +1,59 @@
-# Suggested input for template/check (general-default (general))
+# Panduan isian TXT: general-default (profile general, variant default)
+# Ganti semua <...> dengan data asli. Baris berawalan # adalah komentar.
+# Key di bawah wajib untuk template ini; key opsional ada di bagian akhir.
+# Urutan wajib: key global -> [G opsional] -> [T] -> [S] -> tabel data.
+# [T] = satu alat = satu PDF; [S] = fungsi/range pada alat yang sama.
+
+# ===== GLOBAL (berlaku untuk semua [G]/[T]/[S]) =====
 profile: general
 result_mode: deviation
-unit: °C
+correction_method: linear
+unit: deg C
 quantity: Temperature
-input_type: TC Type J
-nama: THERMOMETER
-merek: WIKA
-tipe: EN13190
-sn: 1915301952
-range: 0 - 160 deg C
-lokasi: On Site
-pelanggan: PT Dirgantara Indonesia
-alamat: DM-ST
-trm: 2026-11-20
-tgl: 2026-11-20
-tek: Wahyu Nanda Winasis
-app: Rizki Ramadhana
-ref: -
-baro: N/A
-grav: N/A
-footnote: * Setpoint not part of accreditation scope
-res: 0.1
-std: [{"nomet":"71355","nama":"Chill Oil Bath Thamson TV12LT","role":"standard","no_cer":"621-001/MET/05/06/2026","due":"2027-05-07","allowed":"Y","traceable":"KAN LK-042-IDN","resolusi":0.01,"cert_U":2.7,"cert_k":2,"drift":0.01,"uniformity":0.74,"stability":0.09,"corrections":[{"setpoint":-20,"koreksi":-0.22},{"setpoint":30,"koreksi":1.0},{"setpoint":80,"koreksi":1.27}]}]
-env_alat: [{"nomet":"919892","nama":"Digital Thermohygro Lab Temp","role":"environment","no_cer":"23-003/MET/05/01/2026","due":"2027-01-07","allowed":"Y","traceable":"KAN LK-042-IDN"}]
-env_t: 23.1 23.2 23.1
-env_t_unit: deg C
-env_t_res: 0.01
-env_t_cert_u: 1.234
-env_t_cert_k: 2
-env_rh: 55 56 55
-env_rh_unit: %RH
-env_rh_res: 0.1
-env_rh_cert_u: 3.8
-env_rh_cert_k: 2
-components: [{"name":"Resolution UUT","type":"B","distribution":"rectangular","source":"uut_resolution","c":1},{"name":"Certificate standard","type":"B","distribution":"normal","source":"std_cert","c":1},{"name":"Resolution standard","type":"B","distribution":"rectangular","source":"std_resolution","c":1},{"name":"Drift standard","type":"B","distribution":"rectangular","source":"std_drift","c":1},{"name":"Uniformity","type":"B","distribution":"rectangular","source":"std_uniformity","c":1},{"name":"Stability","type":"B","distribution":"rectangular","source":"std_stability","c":1}]
-cmc: [{"lo":0,"hi":600,"u":0.37}]
-options: {"skip_blocked_points":false}
-lab: {"procedure":"IK-T006 Rev 4","doc_no":"","accreditation":"KAN LK-042-IDN"}
-tol: 1.0
-[T 919974]
-id: 919974
-sp inst std1 std2 std3
-10 10 6.59 6.6 6.8
-20 20 17.83 17.85 17.86
-30 30 28.1 28.25 28.3
-40 40 38.3 38.35 38.36
+
+# ===== [G] GROUP / BATCH (opsional) =====
+# [G <nama batch>]
+# key global bisa ditimpa di sini; [G] baru kembali ke default global
+
+# ===== [T] TOOL (wajib; satu [T] = satu PDF) =====
+[T <id alat>]
+id: <isi>
+nama: <isi>
+merek: <isi>
+tipe: <isi>
+sn: <isi>
+range: <isi>
+lokasi: <isi>
+pelanggan: <isi>
+alamat: <isi>
+trm: <isi>
+tgl: <isi>
+tek: <isi>
+app: <isi>
+ref: <isi>
+cert_no: <isi>
+prosedur: <isi>
+doc_no: <isi>
+footnote: <isi>
+baro: <isi>
+grav: <isi>
+suhu: <isi>
+rh: <isi>
+# std: daftar standar + koreksi; lihat references/txt-format.md
+std: <isi>
+# components: komponen ketidakpastian; lihat references/txt-format.md
+components: <isi>
+# tol: toleransi angka, atau '5% of setpoint'
+tol: <isi>
+input_type: <isi>
+res: <isi>
+
+# Tabel data mentah: sp = setpoint; inst = bacaan alat; std = bacaan standar.
+# Kolom inst/std boleh diulang: inst1 inst2 ..., std1 std2 std3 ...
+# Satu baris = satu titik; jumlah kolom harus sama dengan header.
+sp inst std1 std2
+<isi> <isi> <isi> <isi>
+
+# Opsional (isi jika perlu):
+#  cmc, conversion, env_alat, logo_file, options, suhu_unit, suhu_res,
+#  suhu_cert_u, suhu_cert_k, rh_unit, rh_res, rh_cert_u, rh_cert_k

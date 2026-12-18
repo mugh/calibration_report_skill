@@ -40,6 +40,12 @@
       }
     }
   },
+  "templates": {
+    "default": "time-count_up",
+    "variants": {
+      "count_up": "time-count_up"
+    }
+  },
   "tokens": {
     "scalars": {
       "TIME_FREQUENCY": "Frequency setpoint F in Hz",

@@ -9,6 +9,20 @@ to issue reports, run `profile_check.py time`, have a human review it, then run
 `profile_lock.py time --approver "<name>"`. `KALIBRASI_PROFILE_DEV=1` is for
 development only.
 
+TXT input and template binding:
+
+- Input uses `profile: time`; structured points go in `points: [...]`
+  (setpoint, frequency, uut/std `{start, end}`), and display rows come from
+  `display_setpoints: {...}`. `tol: {"value": 1, "unit": "s/min"}` is routed
+  to `data["tolerance"]`; use `prosedur:` for the reference procedure and
+  `presentation:` for the variant.
+- `profile.json` binds the default/variant template
+  (`templates.default`/`templates.variants.count_up` -> `time-count_up`).
+  `render.py`/`preflight.py` pick it automatically when `--template` is
+  omitted; `template check/preview` compile with
+  `tests/input.example.json`, and `templates/time-count_up/input.suggested.txt`
+  is the fill-in guide generated from the template tokens + these defaults.
+
 Confirmed decisions:
 
 1. Frequency and time correction:

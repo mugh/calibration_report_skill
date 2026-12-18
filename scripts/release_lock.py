@@ -110,7 +110,7 @@ def main():
         "files": files,
     }
     lock_path = os.path.join(ROOT, compute.RELEASE_LOCK_FILE)
-    with open(lock_path, "w", encoding="utf-8") as handle:
+    with open(lock_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(lock, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
     print(f"Release locked: {lock_path}")

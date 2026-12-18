@@ -312,7 +312,10 @@ the tool manifest JSON (with `input_json` and `output_stem`) to stdout. It
 keeps the existing compute/preflight/render/calc path. `--check` only
 validates and prints the manifest without writing files. Check `profile`
 (default `general`) and use `presentation: <variant>` for profile variants.
-If the user already supplies JSON, use it directly.
+If the chosen template has `input.suggested.txt`, use it as the fill-in guide:
+it lists keys, scope, table column pattern, profile defaults, and `<isi>`
+placeholders; replace every `<isi>` with real data before running
+`txt_input.py`. If the user already supplies JSON, use it directly.
 
 Use the schema in `references/input-schema.md`. Keep user values verbatim.
 Set `options.skip_blocked_points` only after the user agrees to continue
@@ -414,9 +417,11 @@ python scripts/render.py --input input.json --result result.json \
 registry gate first: in production use a locked registry template (`--template
 <id>` or `--template templates/<id>/template.tex`) or `base` for single-section
 `general`; unknown or modified templates are rejected unless development mode
-(`KALIBRASI_TEMPLATE_DEV=1`/`KALIBRASI_DEV=1`) is set. If TeX compilation
-fails, it exits with the LaTeX error and no PDF is delivered; do not deliver a
-fallback file as if it were the report.
+(`KALIBRASI_TEMPLATE_DEV=1`/`KALIBRASI_DEV=1`) is set. Without `--template`,
+render/preflight pick the input `template:` key, else the profile manifest
+`templates.variants[presentation]` / `templates.default` (`base` for
+`general`). If TeX compilation fails, it exits with the LaTeX error and no PDF
+is delivered; do not deliver a fallback file as if it were the report.
 
 ### 8. Build the calculation sheet
 
@@ -495,8 +500,8 @@ templates/<id>/input.suggested.txt
 The template header comment `% kalibrasi-template: id=<id> profile=<profile>
 variant=<variant>` records ownership fallback; the lock records the profile,
 variant, template SHA-256, suggested-input SHA-256, token list, checker
-version, and approver. Template locks are separate from `profile.lock.json`
-and `release.lock.json`.
+version/`checked_by` tool, date, and human approver. Template locks are
+separate from `profile.lock.json` and `release.lock.json`.
 
 ```bash
 python scripts/template.py list [--profile <profile>]
@@ -515,26 +520,38 @@ python scripts/template.py sync <id> [<id>...] [--profile <profile> | --all] \
   or a generated profile starter; `--blank` creates a minimal document;
   `--from` copies an existing `.tex`. It writes `input.suggested.txt` and
   never locks.
+- `input.suggested.txt` is a fill-in TXT guidance skeleton derived from the
+  template's tokens and profile defaults: keys needed by the template,
+  scope grouping (global / `[G]` / `[T]` / `[S]`), table column pattern (`sp`
+  + `inst`/`std` families), profile defaults, and `<isi>` placeholders. It is
+  not computed data, not a numeric sample, and not JSON dumps; repeated
+  `inst`/`std` counts are only a pattern and are never forced by template
+  tokens. Fill real values before parsing/computing.
 - `check` validates tokens and markers against the core + profile registry,
   compiles the sample data, rejects leftover tokens, LaTeX errors, missing
-  glyphs, and overfull boxes, validates the generated `input.suggested.txt`,
-  and reports hash/token list/checker version/approver lock state. Exit code 0
-  = pass, 1 = fail, 2 = usage/setup error. JSON output is always printed.
+  glyphs, and overfull boxes, verifies `input.suggested.txt` is current and
+  matches the lock, and reports hash/token list/checker version/approver lock
+  state. Exit code 0 = pass, 1 = fail, 2 = usage/setup error. JSON output is
+  always printed.
 - `preview` renders the sample data with a visible
   `PREVIEW / DRAFT - NOT A CERTIFICATE` banner into
   `cache/preview/<id>/<template+data hash>/preview.pdf` and `preview.png`
   (plus `preview-N.png` for later pages). Cached results are reused unless
   `--force`; never deliver a preview as a certificate.
-- `sync` regenerates `input.suggested.txt`, runs the check, and writes
-  `template.lock.json` only when `--approver "<human name>"` is supplied.
-  Without an approver it never locks; it only warns when a re-lock is needed.
-  **Never invent or reuse an approver name**: ask a human to approve, then run
-  sync with their name.
+- `sync` regenerates `input.suggested.txt` from template tokens/profile
+  defaults, runs the check, and writes `template.lock.json` only when
+  `--approver "<human name>"` is supplied. Without an approver it never locks;
+  it only warns when a re-lock is needed. **Never invent or reuse an approver
+  name**: ask a human to approve, then run sync with their name.
 - Runtime gate: `render.py` and `preflight.py` call
   `template_registry.verify_template` for the template and active profile.
   Unregistered, unlocked, changed, or wrong-profile templates are rejected in
   production. Development bypass: `KALIBRASI_TEMPLATE_DEV=1` (or
   `KALIBRASI_DEV=1`), which must not be used to issue reports.
+- Template selection when `--template` is omitted: use the input `template:`
+  key if set, else the profile manifest `templates.variants[presentation]`
+  or `templates.default` (for `general`, default is `base`). Override only
+  with a template registered/locked for the active profile.
 - Current reference templates: `general-default` (`general`) and
   `time-count_up` (`time`, variant `count_up`).
 - Release order: bump `VERSION`, run tests, obtain human approval, run
@@ -693,9 +710,12 @@ before parsing); say so instead of inventing fields.
 `references/input-schema.md` has every field, the component sources, the
 arithmetic, and the error messages. `references/txt-format.md` documents the
 compact `[G]/[T]/[S]` TXT input format, aliases, tables, tolerance rules,
-provenance hints, and legacy upgrade. `references/placeholders.md` lists every
-template token with examples. `references/profile-contract.md` defines how to
-build or extend a profile (`profiles/<name>/profile.json` + optional
-`hooks.py`), with `profiles/time` as the worked example. Validate a profile
-with `python scripts/profile_check.py <name>` and templates with
+provenance hints, `input.suggested.txt` guide, and legacy upgrade.
+`references/placeholders.md` lists every template token with examples.
+`references/profile-contract.md` defines how to build or extend a profile
+(`profiles/<name>/profile.json` with defaults, token registry, `templates`
+binding + optional `hooks.py`), including TXT input shape, registry template
+registration/preview/guide, and the human lock workflow, with `profiles/time`
+as the worked example. Validate a profile with
+`python scripts/profile_check.py <name>` and templates with
 `python scripts/template.py check <id>`.

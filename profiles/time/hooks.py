@@ -25,7 +25,6 @@ No extrapolation: frequency corrections use the core correction lookup, so a
 frequency outside the certificate range blocks the report.
 """
 
-import math
 from datetime import date
 
 

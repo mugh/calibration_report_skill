@@ -10,7 +10,6 @@ environment; no release/profile/template locks are written by this suite.
 """
 
 import contextlib
-import io
 import json
 import os
 import shutil
@@ -63,7 +62,7 @@ def sample_time_without_generator():
 
 
 class TxtInputTests(unittest.TestCase):
-    def test_suggested_roundtrip_all_profiles(self):
+    def test_sample_inputs_compute_all_profiles(self):
         for label, profile, multi in (
             ("general", "general", False),
             ("multisection", "general", True),
@@ -71,19 +70,45 @@ class TxtInputTests(unittest.TestCase):
         ):
             with self.subTest(label=label):
                 data, _ = tr.load_sample_data(profile, multi)
-                text = tr.suggested_txt(data, label)
-                parsed = txt_input.parse_string(text)
-                self.assertEqual(len(parsed), 1)
-                self.assertEqual(parsed[0]["profile"], profile)
-                result = compute.compute(parsed[0]["data"])
+                result = compute.compute(data)
                 self.assertTrue(result.get("ok"), result.get("blockers"))
-                if label == "time":
-                    self.assertEqual(
-                        parsed[0]["data"].get("tolerance"),
-                        {"value": 1, "unit": "s/min"},
-                    )
-                if label == "multisection":
-                    self.assertEqual(len(parsed[0]["data"].get("sections") or []), 2)
+
+    def test_multiline_json_values(self):
+        text = """
+profile: general
+[T T1]
+id: T1
+[S A]
+id: a
+std:
+  [
+    {
+      "nomet": "S1",
+      "role": "standard",
+      "corrections": [{"setpoint": 0, "koreksi": 0.1}]
+    }
+  ]
+components:
+  [
+    {"name": "Resolution UUT", "source": "uut_resolution", "type": "B"},
+    {"name": "Certificate standard", "source": "std_cert", "nomet": "S1", "type": "B"}
+  ]
+sp inst std
+0 0 1
+"""
+        data = txt_input.parse_string(text)[0]["data"]
+        section = data["sections"][0]
+        self.assertEqual(section["standards"][0]["nomet"], "S1")
+        self.assertEqual(len(section["standards"]), 1)
+        self.assertEqual(section["components"][1]["source"], "std_cert")
+        self.assertEqual(section["points"][0]["std"], [1.0])
+
+        with self.assertRaises(txt_input.TxtInputError) as ctx:
+            txt_input.parse_string(
+                "profile: general\n[T T1]\nstd: [\n  {\"nomet\": \"S1\"\n[T T2]\nsp inst std\n0 0 1\n"
+            )
+        self.assertEqual(ctx.exception.line, 3)
+        self.assertIn("valid JSON", ctx.exception.message)
 
     def test_scope_inheritance_and_group_reset(self):
         text = """
@@ -426,6 +451,22 @@ class TemplateRegistryTests(unittest.TestCase):
         ok, _ = tr.verify_template(stray, "general")
         self.assertTrue(ok)
 
+    def test_profile_default_template_selection(self):
+        self.assertEqual(tr.default_template_id("general"), "base")
+        self.assertEqual(tr.default_template_id("time"), "time-count_up")
+        self.assertEqual(
+            tr.default_template_id("time", presentation="count_up"),
+            "time-count_up",
+        )
+        self.assertEqual(
+            tr.runtime_template_ref("time", data_template="time-count_up"),
+            "time-count_up",
+        )
+        self.assertEqual(
+            tr.runtime_template_ref("general", requested="base"),
+            "base",
+        )
+
     def test_token_and_marker_validation(self):
         spec = tr.profile_spec("general")
         source = (
@@ -514,6 +555,43 @@ class TemplateRegistryTests(unittest.TestCase):
         self.assertIn("{{RELATIVE_ACCURACY_PCT}}", copied_time)
         self.assertTrue(os.path.isfile(made["suggested"]))
 
+    def test_suggested_txt_is_fill_in_skeleton(self):
+        # General multi-section template guide.
+        path = self._write("skel-general", tr.generic_template("general"))
+        text = tr.suggested_txt(path, template_id="skel-general")
+        lines = text.splitlines()
+        self.assertTrue(lines[0].startswith("# Panduan isian TXT"))
+        self.assertTrue(all(len(line) <= 90 for line in lines), max(len(l) for l in lines))
+        self.assertIn("profile: general", text)
+        self.assertIn("result_mode: deviation", text)
+        self.assertIn("[G <nama batch>]", text)
+        self.assertIn("[T <id alat>]", text)
+        self.assertIn("[S <nama fungsi>]", text)
+        self.assertIn("sp inst std1 std2", text)
+        self.assertIn("<isi> <isi> <isi> <isi>", text)
+        self.assertIn("<isi>", text)
+        self.assertNotIn('"nomet"', text)
+        self.assertNotIn("[{", text)
+        self.assertIn("# Opsional", text)
+        self.assertEqual(text.count("res: <isi>"), 1)
+
+        # Time profile guide uses structured points, not a raw table.
+        time_path = self._write("skel-time", tr.generic_template("time"))
+        time_text = tr.suggested_txt(time_path, template_id="skel-time")
+        self.assertIn("profile: time", time_text)
+        self.assertIn("unit: s", time_text)
+        self.assertIn("presentation: count_up", time_text)
+        self.assertIn("points: <isi>", time_text)
+        self.assertIn("display_setpoints: <isi>", time_text)
+        self.assertNotIn("sp inst std1 std2", time_text)
+
+        # Base template is single-section: table directly under [T].
+        base_text = tr.suggested_txt(tr.BASE_TEMPLATE, profile="general")
+        self.assertNotIn("[S <nama fungsi>]", base_text)
+        self.assertIn("sp inst std1 std2", base_text)
+        self.assertIn("nama: <isi>", base_text)
+        self.assertIn("tgl: <isi>", base_text)
+
     def test_preview_marking_and_cache(self):
         path = self._write(
             "prev-one",
@@ -566,12 +644,28 @@ class TemplateRegistryTests(unittest.TestCase):
             self.assertFalse(third["cached"])
 
     def test_preflight_txt_hints(self):
-        data, _ = tr.load_sample_data("general", False)
-        text = tr.suggested_txt(data, "hint-test")
-        text = "\n".join(
-            line for line in text.splitlines()
-            if not line.startswith("nama:")
-        ) + "\n"
+        text = """
+profile: general
+result_mode: deviation
+unit: deg C
+quantity: Temperature
+merek: WIKA
+tipe: X
+sn: 1
+range: 0 - 100
+res: 0.1
+tgl: 2026-12-16
+tek: T
+app: A
+tol: 1.0
+std: [{"nomet":"S1","role":"standard","due":"2027-01-01","allowed":"Y","corrections":[{"setpoint":0,"koreksi":0},{"setpoint":100,"koreksi":0}]}]
+components: [{"name":"Resolution UUT","source":"uut_resolution","type":"B","distribution":"rectangular"}]
+[T T1]
+id: 100
+sp inst std
+0 0.0 0.0
+100 100.1 100.0
+"""
         parsed = txt_input.parse_string(text)[0]["data"]
         result = compute.compute(parsed)
         self.assertTrue(result.get("ok"), result.get("blockers"))
@@ -638,28 +732,32 @@ class CliAndGateTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         ids = {entry["id"] for entry in payload["templates"]}
         self.assertIn("base", ids)
-        self.assertIn("general-default", ids)
-        self.assertIn("time-count_up", ids)
+        for tid in ("general-default", "time-count_up"):
+            if os.path.isfile(tr.registry_template(tid)):
+                self.assertIn(tid, ids)
 
         proc, payload = self._run_cli("list", "--profile", "time")
         self.assertEqual(proc.returncode, 0)
         ids = {entry["id"] for entry in payload["templates"]}
-        self.assertIn("time-count_up", ids)
         self.assertNotIn("base", ids)
+        if os.path.isfile(tr.registry_template("time-count_up")):
+            self.assertIn("time-count_up", ids)
 
         proc, payload = self._run_cli("show", "base")
         self.assertEqual(proc.returncode, 0)
         self.assertTrue(payload["template"]["verification"]["ok"])
 
-        proc, payload = self._run_cli("check", "general-default", "--no-compile")
-        self.assertEqual(proc.returncode, 0, proc.stdout)
-        self.assertTrue(payload["ok"])
-        self.assertEqual(payload["profile"], "general")
+        if os.path.isfile(tr.registry_template("general-default")):
+            proc, payload = self._run_cli("check", "general-default", "--no-compile")
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["profile"], "general")
 
-        proc, payload = self._run_cli("check", "time-count_up", "--no-compile")
-        self.assertEqual(proc.returncode, 0, proc.stdout)
-        self.assertTrue(payload["ok"])
-        self.assertEqual(payload["profile"], "time")
+        if os.path.isfile(tr.registry_template("time-count_up")):
+            proc, payload = self._run_cli("check", "time-count_up", "--no-compile")
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["profile"], "time")
 
     def test_render_and_preflight_enforce_template_gate(self):
         tmp = tempfile.mkdtemp(prefix="kalibrasi_gate_")

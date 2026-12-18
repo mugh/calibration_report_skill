@@ -118,7 +118,13 @@ TXT_TOKEN_KEYS = {
     "INSTRUMEN": ("std",),
     "INSTRUMEN_KOREKSI": ("std",),
     "INSTRUMEN_ENV": ("env_alat",),
+    "STD_NO_CERT": ("std",),
+    "UNIT": ("unit",),
+    "RESULT_LABEL": ("result_mode",),
     "TOLERANSI": ("tol",),
+    "CONFORMITY": ("tol",),
+    "RULE": ("tol",),
+    "RESULT_MODE": ("result_mode",),
 }
 
 
@@ -254,6 +260,24 @@ def txt_hint_for(token, txt):
         return None
     base = re.sub(r"^S\d+_", "", token)
     keys = TXT_TOKEN_KEYS.get(base)
+    if keys is None and (base.startswith("SUHU") or base.startswith("ENV_TEMP")):
+        if base.endswith("_UNIT"):
+            keys = ("env_t_unit",)
+        elif base.endswith("_RES"):
+            keys = ("env_t_res",)
+        elif base.endswith("_U"):
+            keys = ("env_t_cert_u", "env_t_cert_k")
+        else:
+            keys = ("env_t",)
+    if keys is None and (base.startswith("RH") or base.startswith("ENV_RH")):
+        if base.endswith("_UNIT"):
+            keys = ("env_rh_unit",)
+        elif base.endswith("_RES"):
+            keys = ("env_rh_res",)
+        elif base.endswith("_U"):
+            keys = ("env_rh_cert_u", "env_rh_cert_k")
+        else:
+            keys = ("env_rh",)
     if keys:
         found_key, info = _txt_key_lookup(txt, keys)
         if found_key:
@@ -482,7 +506,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True)
     parser.add_argument("--result", required=True)
-    parser.add_argument("--template", default=render.BASE)
+    parser.add_argument(
+        "--template", default=None,
+        help=(
+            "Registry template id or .tex path; default is the profile's "
+            "registered default template (base for general)"
+        ),
+    )
     parser.add_argument("--section", default=None)
     args = parser.parse_args()
     require_release_lock()
@@ -493,13 +523,19 @@ def main():
         result = json.load(handle)
 
     import template_registry
-    try:
-        args.template = template_registry.resolve_template_ref(args.template)
-    except SystemExit:
-        args.template = os.path.abspath(args.template)
     template_profile = (
         data.get("profile") or result.get("profile") or "general"
     )
+    requested_template = template_registry.runtime_template_ref(
+        template_profile,
+        requested=args.template,
+        data_template=data.get("template"),
+        presentation=data.get("presentation"),
+    )
+    try:
+        args.template = template_registry.resolve_template_ref(requested_template)
+    except SystemExit:
+        args.template = os.path.abspath(requested_template)
     gate_ok, gate_info = template_registry.verify_template(
         args.template, template_profile
     )

@@ -146,9 +146,36 @@ Notes:
   objects (for example with `function`, `corrections`, `due`, `allowed`,
   `resolusi`, `cert_U`, `cert_k`, `drift`, `traceability`). JSON objects get
   `role` defaulted to `standard` / `environment`.
-- Structured keys must be valid JSON on one line: `components: [...]`,
-  `cmc: [...]`, `conversion: {...}`, `lab: {...}`, `options: {...}`,
-  `points: [...]`, `display_setpoints: {...}`.
+- Structured keys are valid JSON: `std`, `env_alat`, `components`, `cmc`,
+  `conversion`, `lab`, `options`, `points`, `display_setpoints`, `uut`, and
+  `tol` when JSON. A JSON value may stay on one line or span multiple
+  indented lines: write `key:` (or `key: [`) and continue with the JSON body;
+  the parser joins lines until `{}`/`[]` balance. A tag line (`[T]`, `[S]`,
+  `[G]`) stops collection. Blank/comment lines inside the JSON body are
+  ignored. JSON errors report the line of the `key:` line. Example:
+
+  ```text
+  components:
+    [
+      {"name": "Resolution UUT", "source": "uut_resolution", "type": "B"},
+      {"name": "Certificate standard", "source": "std_cert", "nomet": "SV-1", "type": "B"}
+    ]
+  std:
+    [
+      {
+        "nomet": "SV-1",
+        "nama": "Calibrator V",
+        "role": "standard",
+        "unit": "V",
+        "due": "2027-01-01",
+        "allowed": "Y",
+        "resolusi": 0.001,
+        "cert_U": 0.01,
+        "cert_k": 2,
+        "corrections": [{"setpoint": 0, "koreksi": 0}, {"setpoint": 100, "koreksi": 0.02}]
+      }
+    ]
+  ```
 
 ## Tolerance (`tol:`)
 
@@ -231,9 +258,31 @@ rh: 55 56 55
 rh_res: 0.1
 rh_cert_u: 3.8
 rh_cert_k: 2
-std: [{"nomet":"71355","nama":"Chill Oil Bath","role":"standard","due":"2027-05-07","allowed":"Y","resolusi":0.01,"cert_U":2.7,"cert_k":2,"drift":0.01,"corrections":[{"setpoint":-20,"koreksi":-0.22},{"setpoint":30,"koreksi":1.0},{"setpoint":80,"koreksi":1.27},{"setpoint":120,"koreksi":1.5}]}]
-components: [{"name":"Resolution UUT","type":"B","distribution":"rectangular","source":"uut_resolution","c":1}]
-cmc: [{"lo":0,"hi":600,"u":0.37}]
+std:
+  [
+    {
+      "nomet": "71355",
+      "nama": "Chill Oil Bath",
+      "role": "standard",
+      "due": "2027-05-07",
+      "allowed": "Y",
+      "resolusi": 0.01,
+      "cert_U": 2.7,
+      "cert_k": 2,
+      "drift": 0.01,
+      "corrections": [
+        {"setpoint": -20, "koreksi": -0.22},
+        {"setpoint": 30, "koreksi": 1.0},
+        {"setpoint": 80, "koreksi": 1.27},
+        {"setpoint": 120, "koreksi": 1.5}
+      ]
+    }
+  ]
+components:
+  [
+    {"name": "Resolution UUT", "type": "B", "distribution": "rectangular", "source": "uut_resolution", "c": 1}
+  ]
+cmc: [{"lo": 0, "hi": 600, "u": 0.37}]
 
 [T 919974]
 id: 919974
@@ -291,14 +340,50 @@ tek: Teknisi
 app: Approver
 presentation: count_up
 res: 0.01
-std: [{"nomet":"CT-01","nama":"Counter Timer","role":"standard","function":"counter_timer","unit":"Hz","resolusi":0.0001,"cert_U":0.001,"cert_k":2,"due":"2027-01-01","allowed":"Y","traceable":"KAN","corrections":[{"setpoint":100,"koreksi":0.0025}]},{"nomet":"FG-01","nama":"Frequency Generator","role":"standard","function":"frequency_generator","unit":"Hz","resolusi":0.0001,"cert_U":0.0001,"cert_k":2,"due":"2027-01-01","allowed":"Y","traceable":"KAN","corrections":[{"setpoint":100,"koreksi":0.0001}]}]
-components: [{"name":"Resolution UUT","source":"uut_resolution","type":"B","distribution":"rectangular"},{"name":"Counter timer certificate","source":"std_cert","nomet":"CT-01","type":"B","distribution":"normal","c":-0.0001},{"name":"Frequency generator certificate","source":"std_cert","nomet":"FG-01","type":"B","distribution":"normal","c":-0.0001},{"name":"Hand reaction (camera method)","source":"fixed","value":0,"type":"B","distribution":"rectangular"}]
-display_setpoints: {"second":[1,30,60],"minute":[10,30,60],"hour":[1,3]}
+std:
+  [
+    {
+      "nomet": "CT-01",
+      "nama": "Counter Timer",
+      "role": "standard",
+      "function": "counter_timer",
+      "unit": "Hz",
+      "resolusi": 0.0001,
+      "cert_U": 0.001,
+      "cert_k": 2,
+      "due": "2027-01-01",
+      "allowed": "Y",
+      "traceable": "KAN",
+      "corrections": [{"setpoint": 100, "koreksi": 0.0025}]
+    },
+    {
+      "nomet": "FG-01",
+      "nama": "Frequency Generator",
+      "role": "standard",
+      "function": "frequency_generator",
+      "unit": "Hz",
+      "resolusi": 0.0001,
+      "cert_U": 0.0001,
+      "cert_k": 2,
+      "due": "2027-01-01",
+      "allowed": "Y",
+      "traceable": "KAN",
+      "corrections": [{"setpoint": 100, "koreksi": 0.0001}]
+    }
+  ]
+components:
+  [
+    {"name": "Resolution UUT", "source": "uut_resolution", "type": "B", "distribution": "rectangular"},
+    {"name": "Counter timer certificate", "source": "std_cert", "nomet": "CT-01", "type": "B", "distribution": "normal", "c": -0.0001},
+    {"name": "Frequency generator certificate", "source": "std_cert", "nomet": "FG-01", "type": "B", "distribution": "normal", "c": -0.0001},
+    {"name": "Hand reaction (camera method)", "source": "fixed", "value": 0, "type": "B", "distribution": "rectangular"}
+  ]
+display_setpoints: {"second": [1, 30, 60], "minute": [10, 30, 60], "hour": [1, 3]}
 prosedur: IK-E016 Rev 2
-tol: {"value":1,"unit":"s/min"}
+tol: {"value": 1, "unit": "s/min"}
 [T SW-1]
 id: SW-1
-points: [{"setpoint":10800,"frequency":100,"uut":{"start":0.0,"end":11100.0},"std":{"start":0.0,"end":10800.0}}]
+points: [{"setpoint": 10800, "frequency": 100, "uut": {"start": 0.0, "end": 11100.0}, "std": {"start": 0.0, "end": 10800.0}}]
 ```
 
 ## Provenance and preflight hints
@@ -318,6 +403,31 @@ the data-table column (e.g. add `std` columns / more rows). When compute is
 blocked, the preflight blocked payload also includes `hints[]` with a
 `txt_hint` per blocker. If the input has no `_txt` block, preflight behaves as
 before (JSON hints only).
+
+## `input.suggested.txt` from template check/sync
+
+Every registered template folder contains `input.suggested.txt`, generated by
+`template.py new/sync` (and verified by `template.py check`) from the
+template's tokens and the owning profile's defaults. It is a **fill-in
+guidance skeleton**, not a real input or calculation result:
+
+- Keys needed by the template tokens, grouped by scope: global file keys,
+  optional `[G]`, `[T]`, and (for multi-section templates) `[S]`.
+- Table header pattern under `[T]` or `[S]` (for example `sp inst std1 std2`)
+  and a placeholder row; repeated `inst`/`std` columns are only a pattern, not
+  forced by template tokens. The parser still accepts any valid column count.
+- Profile defaults (for example `result_mode`, `correction_method`, `unit`,
+  `quantity`, or time's `presentation: count_up`), prefilled when the profile
+  defines them.
+- `<isi>` placeholders for values the user must fill. Replace every `<isi>`
+  with real data before parsing; the parser rejects non-numeric table values
+  and will not compute the skeleton as-is.
+- Optional keys not used by the template are listed as comments at the end.
+
+`template.py check` verifies the guide is current and matches the lock hash;
+it does not parse or compute the skeleton. Compile checks and previews use the
+profile sample input (`examples/input.example.json`,
+`examples/input.multisection.json`, or `profiles/<name>/tests/input.example.json`).
 
 ## Legacy TXT upgrade
 

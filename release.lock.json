@@ -1,18 +1,18 @@
 {
   "name": "calibration_report_skill",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "approved_by": "Mughni Yumashar",
-  "approved_at": "2026-12-18",
-  "note": "Release 0.7.0: compact G/T/S TXT input, template registry CLI/locks/preview, TXT-aware preflight, tests and docs",
+  "approved_at": "2026-12-19",
+  "note": "Release 0.7.1: fill-in input.suggested.txt skeleton, profile default template binding, multiline JSON TXT, unused code cleanup",
   "files": {
-    "VERSION": "967d9afb101346667166f2e76e81910bc190488d7d41d50ca0072e9d92f00e32",
+    "VERSION": "902311c7bb38fa1658ff403def6158ee7378fe9d6e2e284fa1c38735c31bd30b",
     "scripts/compute.py": "e2a97398dbef0c3cec3ec76683c3b4bb5402c0c0935b5bced0c30c405a96e365",
-    "scripts/render.py": "0e69e87d7e973893bbf4ad45eb24af1f498146e5a00fc3bedd95e5ee3d891cb5",
-    "scripts/calc.py": "a23168bf06746a2737adf33e159db2c6b33deded9eb9950956c6584824b4af49",
-    "scripts/preflight.py": "4eb6f97aafd26dfe86e62c65fb5ac4e4e12b37db5e8d16fb67899d4fb97046a1",
-    "scripts/txt_input.py": "c289cdbca2231592baf05f48db0ea51119208fb3d04d89752af1aec4babdbb1d",
-    "scripts/template.py": "30c24747ec3db809844f502a11446130efdd2f492f6e94d02e72dc97d115ddcf",
-    "scripts/template_registry.py": "f575d0e38c075ad3d3269c8b480975bfaef14e0ec3a8113b6c7dde8b21aaa35e",
+    "scripts/render.py": "2edcf0aacd513896314b73385add17dd1e032bab7295815235552ce37b1022bc",
+    "scripts/calc.py": "6f6a85ddc14aac6ec777473a42caea86edbb15cc3bf24350a8b83dcc290bd2dd",
+    "scripts/preflight.py": "9fefe0347eaf06c242d4fa7843264214d8ad62106363fb304efc810dd5ccf9d4",
+    "scripts/txt_input.py": "062d7070c5c68aa6102b9f41ddce73b3c6e1ca02df9c1a0b89a92325df962c96",
+    "scripts/template.py": "801eb0e66184438e04021bf7aa591340807d0c2d6a8a1a021c21522c670ece38",
+    "scripts/template_registry.py": "3545aedda4011999653740ccfab3549fff2b048e08a14b3362ec6d350ac15249",
     "assets/base_template.tex": "9499f3d5d0a9095aa0da92a1dbc523c321b401658430e9ac4236a629f0aeccd7",
     "assets/logo_iso17025.png": "f08d40fcebd50ed24fa3ba9b3c31a8d2917383fa5ebbc20de7b5e15acdde6030"
   }

@@ -14,11 +14,11 @@ then calls `hooks.compute(data, api, manifest)` when present. Without a
 
 ```text
 profiles/<name>/
-  profile.json          # required manifest
+  profile.json          # required manifest (defaults, tokens, templates, hooks)
   hooks.py              # optional, listed in manifest.hooks
   components.json       # optional preset data (free-form)
-  templates/            # optional LaTeX templates (.tex) for presentation variants
-  tests/input.*.json    # sample inputs; profile_check runs them
+  templates/            # optional source .tex templates copied by `template.py new`
+  tests/input.example.json  # sample input; profile_check + template check/preview use it
   notes.md              # assumptions and limitations
 ```
 
@@ -35,10 +35,12 @@ python scripts/profile_check.py time
 ```
 
 The checker verifies manifest fields, schema version, hook functions, runs
-every `tests/*.json` input through `compute.py`, and runs the full template
-check on registry templates owned by that profile (tokens/markers, core +
-profile registry, compile, leftover tokens, LaTeX errors, missing glyphs,
-overfull boxes, suggested TXT).
+every `tests/*.json` input through `compute.py`, validates manifest
+`templates` references (the template id must exist under `templates/<id>/`
+and be owned by this profile), and runs the full template check on registry
+templates owned by that profile (tokens/markers, core + profile registry,
+compile, leftover tokens, LaTeX errors, missing glyphs, overfull boxes,
+`input.suggested.txt` guide/hash).
 
 ## Manifest `profile.json`
 
@@ -60,6 +62,7 @@ Recommended fields:
 | `standards` | Required standard functions/roles and units. |
 | `presentation` | Named variants with fields and row groups; default variant. |
 | `tokens` | Token registry: `{"scalars": {"NAME": "description"}, "row_groups": {"SEC_": {"factor":1,"unit":"s","fields":["SP","DEV"],"description":"..."}}}`. Required when the profile emits `profile_tokens`; `profile_check` rejects undocumented tokens. |
+| `templates` | Optional template registry binding: `{"default": "<template-id>", "variants": {"<presentation>": "<template-id>"}}`. `render.py`/`preflight.py` use the variant or default template when `--template` is omitted; every referenced template must exist in `templates/<id>/` and be owned by this profile. |
 | `hooks` | `{"file": "hooks.py", "functions": ["validate", "compute", "calc"]}`. |
 | `rules` | Repeats core hard rules and profile-specific constraints. |
 
@@ -135,6 +138,61 @@ Keep the general envelope so `render.py` and `calc.py` keep working:
 `calc.py` calls the profile `calc` hook when defined; without it, `calc.py`
 uses the generic four-part sheet on the profile `sections`.
 
+## TXT input, defaults, and template bindings
+
+A profile is selected in TXT or JSON input with `profile: <name>` (file or
+`[T]` scope; `profile` defaults to `general`). The TXT parser only translates
+TXT to the existing internal JSON; profile hooks and compute/render still run
+on that JSON.
+
+- Common metadata uses the core TXT key aliases (`id`, `nama`, `res`, `std`,
+  `env_alat`, `tol`, `tgl`, `trm`, `tek`, `app`, ...). See `references/txt-format.md`.
+- Structured profile raw input uses the existing generic structured keys in
+  TXT, for example `points: [...]`, `display_setpoints: {...}`, `std: [...]`,
+  `components: [...]`, `tol: ...`, and `presentation: <variant>`. JSON values
+  may stay on one line or span multiple indented lines. The `time` profile is
+  the worked example: `points:` carries start/end objects, `display_setpoints`
+  drives its `SEC_`/`MIN_`/`HOUR_` row groups, and
+  `tol: {"value": 1, "unit": "s/min"}` is routed to `data["tolerance"]`.
+- If a new profile needs a brand-new metadata alias, section key, or table
+  column name, that is a core TXT-parser change (`scripts/txt_input.py` and
+  docs/tests, followed by a new core release lock), not a profile-only edit.
+- `manifest.defaults` are merged under explicit input and are also prefilled
+  in `input.suggested.txt` (for example `unit`, `quantity`, `result_mode`,
+  `correction_method`, `input_type`). `presentation.default` prefills
+  `presentation: <variant>` in the guide.
+
+Template binding in `profile.json`:
+
+```json
+"templates": {
+  "default": "time-count_up",
+  "variants": {
+    "count_up": "time-count_up"
+  }
+}
+```
+
+- `default` is the template id used when `--template` is omitted and no
+  variant matches; `variants[presentation]` wins when the input selects that
+  presentation variant. `general` needs no manifest block and defaults to
+  `base` (or an explicit registry template).
+- Referenced ids live in the registry (`templates/<id>/template.tex`) and
+  must be owned by the profile (`profile` field in `template.lock.json` /
+  template header). `profile_check.py` validates these references.
+- `profiles/<name>/templates/*.tex` are optional source examples copied by
+  `template.py new <id> --profile <name> [--variant <v>]`; production
+  templates are registered under `templates/<id>/` and locked separately with
+  `template.py sync`.
+- `input.suggested.txt` is a fill-in TXT guide generated from the template's
+  tokens plus the profile's defaults/tokens: required keys, scope
+  global/`[G]`/`[T]`/`[S]`, table column pattern, defaults, and `<isi>`
+  placeholders. It is not parsed or computed by `template.py check`.
+- `tests/input.example.json` (or the first `tests/*.json` sample) is the
+  valid sample used by `profile_check.py` and by `template.py check`/`preview`
+  compile tests; it must compute `ok: true` and should exercise every
+  profile token.
+
 ## Profile lifecycle and locking
 
 Core software `general` has its own release lock: `release.lock.json` at the
@@ -163,11 +221,15 @@ bypasses the core gate for development only.
   `template.py check <id>`, preview with `template.py preview <id>`, and have a
   human approve with `template.py sync <id> --approver "<human name>"`. This
   writes `template.lock.json` (profile, variant, template/suggested hashes,
-  tokens, checker version, approver). `render.py`/`preflight.py` reject
-  unregistered, unlocked, changed, or wrong-profile templates unless
-  `KALIBRASI_TEMPLATE_DEV=1` (or `KALIBRASI_DEV=1`). Template locks are
-  separate from `profile.lock.json` and `release.lock.json`. `template.py
-  preview` always renders a marked `PREVIEW / DRAFT - NOT A CERTIFICATE`.
+  tokens, checker version, approver). Declare the profile default/variant
+  template ids in `profile.json` under `templates`. `render.py`/`preflight.py`
+  choose `--template` if given, else the input `template:` key, else the
+  profile's `templates.variants[presentation]` or `templates.default` (base
+  for `general`). They reject unregistered, unlocked, changed, or
+  wrong-profile templates unless `KALIBRASI_TEMPLATE_DEV=1` (or
+  `KALIBRASI_DEV=1`). Template locks are separate from `profile.lock.json`
+  and `release.lock.json`. `template.py preview` always renders a marked
+  `PREVIEW / DRAFT - NOT A CERTIFICATE`.
 - **Immutability**: after locking, do not edit profile or template runtime
   files. Make a new version, re-check, human-review, and re-lock.
 
@@ -178,33 +240,47 @@ hash/approver) so the validated software and profile version are traceable.
 ## Worked example
 
 `profiles/time` is the reference implementation. Its profile-specific
-decisions, formulas, tokens, and notes live in `profiles/time/notes.md`;
-keep this contract generic.
+decisions, formulas, tokens, TXT input (`points`, `display_setpoints`,
+tolerance object), template binding (`templates.default`/`variants` ->
+`time-count_up`), and notes live in `profiles/time/notes.md`; keep this
+contract generic. Its `profiles/time/tests/input.example.json` is the sample
+used by `profile_check.py` and by `template.py check`/`preview` compile tests.
 
 ## Adding a new profile: agent checklist
 
 1. Decide what differs from `general`: raw input, calculation, presentation.
    If only defaults change, use `defaults` without a `compute` hook.
 2. Create `profiles/<name>/` with `profile.json` (`name`, `version`,
-   `result_schema_version: 1`, `defaults`, `presentation`, `tokens`, `hooks`).
-   List every profile token in `tokens.scalars` / `tokens.row_groups`.
+   `result_schema_version: 1`, `defaults`, `presentation`, `tokens`,
+   `templates`, `hooks`). List every profile token in `tokens.scalars` /
+   `tokens.row_groups`. Set `defaults` (and `presentation.default`) to the
+   values the profile owns; these also prefill `input.suggested.txt`.
 3. Write `hooks.py`:
    - `validate` checks required fields/standards/certificates.
    - `compute` returns the core envelope; reuse `api` helpers for correction
      lookup, GUM, rounding.
    - Add `profile_tokens` for profile-specific template placeholders.
-4. Add at least one input in `tests/` and document expected values in
-   `notes.md` (hand calculation for at least one point).
-5. Add templates under `profiles/<name>/templates/` (`.tex`) if presentation
+4. Add at least one input in `tests/` (prefer `tests/input.example.json`) and
+   document expected values in `notes.md` (hand calculation for at least one
+   point). This sample is used by `profile_check.py` and by
+   `template.py check`/`preview` compile tests.
+5. Decide the TXT input shape using core TXT keys; for structured raw points
+   use `points: [...]` / profile keys such as `display_setpoints` (see
+   `references/txt-format.md` and `profiles/time`). Test the sample through
+   `txt_input.parse_string` if it should be usable from TXT.
+6. Add templates under `profiles/<name>/templates/` (`.tex`) if presentation
    differs. Use `profile_tokens` plus normal core tokens. Document exact row
    counts. Register production templates with
    `python scripts/template.py new <id> --profile <name> [--variant v]`, then
-   `template.py check <id>` and `template.py preview <id>`.
-6. Run `python scripts/profile_check.py <name>` until OK.
-7. A human reviews the formulas, components, tokens, and sample output; then
-   locks the profile with
+   `template.py check <id>`, `template.py preview <id>`, and
+   `template.py sync <id> --approver "<human name>"`. Add the template ids to
+   `profile.json` under `templates.default` / `templates.variants`.
+7. Run `python scripts/profile_check.py <name>` until OK.
+8. A human reviews the formulas, components, tokens, template previews, and
+   sample output; then locks the profile with
    `python scripts/profile_lock.py <name> --approver "<human name>"` and
    approves each template with
    `python scripts/template.py sync <id> --approver "<human name>"`.
    Never edit locked runtime files; create a new version and re-lock.
-8. Update this contract only if you add a new hook or result field.
+9. Update this contract only if you add a new hook, result field, or TXT key
+   schema (the latter is a core change plus release re-lock).

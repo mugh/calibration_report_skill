@@ -237,6 +237,50 @@ def resolve_template_ref(ref):
     raise SystemExit(f"Template not found: {ref}")
 
 
+def profile_templates_spec(profile):
+    if not profile or profile == "general":
+        return None
+    manifest = load_profile_manifest(profile) or {}
+    return manifest.get("templates")
+
+
+def default_template_id(profile, presentation=None):
+    """Return the manifest default template id for a profile."""
+    if not profile or profile == "general":
+        return "base"
+    spec = profile_templates_spec(profile)
+    if isinstance(spec, str) and spec:
+        return spec
+    if isinstance(spec, dict):
+        variants = spec.get("variants") or {}
+        if presentation and isinstance(variants, dict):
+            item = variants.get(presentation)
+            if isinstance(item, str) and item:
+                return item
+            if isinstance(item, dict):
+                ref = item.get("template") or item.get("id")
+                if ref:
+                    return str(ref)
+        default = spec.get("default")
+        if default:
+            return str(default)
+    raise SystemExit(
+        f"Profile {profile!r} has no default template registered in "
+        f"profiles/{profile}/profile.json (templates.default); "
+        "pass --template <id>."
+    )
+
+
+def runtime_template_ref(profile, requested=None, data_template=None,
+                         presentation=None):
+    """Pick CLI --template, input template key, or profile default."""
+    if requested:
+        return str(requested)
+    if data_template:
+        return str(data_template)
+    return default_template_id(profile, presentation)
+
+
 def read_lock(template_path):
     tid = registry_id(template_path)
     if tid in (None, "base"):
@@ -405,13 +449,6 @@ def verify_template(template_path, profile=None):
 
 # ---------------------------------------------------------------- sample data
 
-SECTION_KEYS = (
-    "resolusi", "unit", "quantity", "input_type", "range", "result_mode",
-    "correction_method", "standards", "conversion", "components", "cmc",
-    "conformity", "tolerance", "points", "footnote",
-)
-
-
 def _read_json(path):
     with open(path, encoding="utf-8-sig") as handle:
         return json.load(handle)
@@ -483,329 +520,343 @@ def load_sample_data(profile, needs_multi=False):
 
 # ---------------------------------------------------------------- suggested TXT
 
-UUT_OUT_KEYS = (
-    ("nama", "nama"), ("merek", "merek"), ("tipe", "tipe"), ("sn", "sn"),
-    ("range", "range"), ("no_cer", "no_cer"), ("lokasi", "lokasi"),
-    ("pelanggan", "pelanggan"), ("alamat", "alamat"),
-    ("tanggal_terima", "trm"), ("tanggal_kalibrasi", "tgl"),
-    ("teknisi", "tek"), ("approver", "app"), ("referensi", "ref"),
-    ("setpoint", "uut_setpoint"),
-)
-UUT_KNOWN = {field for field, _ in UUT_OUT_KEYS} | {
-    "nomet", "resolusi", "additional_reference", "no_cert",
-}
-TOP_OUT_KEYS = (
-    ("additional_reference", "add"), ("cert_no", "cert_no"),
-    ("barometer", "baro"), ("gravitation", "grav"), ("footnote", "footnote"),
-    ("logo_file", "logo_file"), ("presentation", "presentation"),
-)
-
-
-def _num_text(value):
-    if isinstance(value, int) and not isinstance(value, bool):
-        return str(value)
-    if isinstance(value, float):
-        return repr(value)
-    return str(value)
-
-
-def _json_text(value):
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
 def _clean_text(text):
     return re.sub(r"[\r\n]+", " ", str(text)).strip()
 
 
-def _standards_text(items, role):
-    if not items:
-        return None
-    simple = all(
-        isinstance(item, dict)
-        and set(item).issubset({"nomet", "role"})
-        and item.get("role", role) == role
-        for item in items
-    )
-    if simple:
-        return " ".join(str(item.get("nomet")) for item in items if item.get("nomet"))
-    return _json_text(items)
+TOKEN_TXT_KEYS = {
+    "NOMET": ("id",),
+    "NAMA": ("nama",),
+    "MEREK": ("merek",),
+    "TIPE": ("tipe",),
+    "SN": ("sn",),
+    "RANGE": ("range",),
+    "RESOLUSI": ("res",),
+    "REFERENSI": ("ref",),
+    "ADDITIONAL_REFERENCE": ("add",),
+    "REFERENSI_TAMBAHAN": ("add",),
+    "ALAMAT": ("alamat",),
+    "PELANGGAN": ("pelanggan",),
+    "LOKASI": ("lokasi",),
+    "TGL_TERIMA": ("trm",),
+    "TGL_KAL": ("tgl",),
+    "TEKNISI": ("tek",),
+    "APPROVER": ("app",),
+    "CERT_NO": ("cert_no",),
+    "NO_CERT": ("cert_no",),
+    "UUT_NO_CERT": ("no_cer",),
+    "PROSEDUR": ("prosedur",),
+    "DOC_NO": ("doc_no",),
+    "FOOTNOTE": ("footnote",),
+    "BARO": ("baro",),
+    "GRAV": ("grav",),
+    "BESARAN": ("quantity",),
+    "QUANTITY": ("quantity",),
+    "INPUT_TYPE": ("input_type",),
+    "UNIT": ("unit",),
+    "STD_LIST": ("std",),
+    "INSTRUMEN": ("std",),
+    "INSTRUMEN_KOREKSI": ("std",),
+    "INSTRUMEN_ENV": ("env_alat",),
+    "STD_NO_CERT": ("std",),
+    "TOLERANSI": ("tol",),
+    "CONFORMITY": ("tol",),
+    "RULE": ("tol",),
+}
+SECTION_TXT_KEYS = {
+    "id", "res", "range", "unit", "quantity", "input_type",
+    "result_mode", "correction_method", "conversion", "components",
+    "cmc", "tol", "footnote", "std", "env_alat",
+}
+TOOL_KEY_ORDER = (
+    "id", "nama", "merek", "tipe", "sn", "range", "lokasi", "pelanggan",
+    "alamat", "trm", "tgl", "tek", "app", "ref", "add", "cert_no", "no_cer",
+    "prosedur", "doc_no", "footnote", "baro", "grav", "suhu", "suhu_unit",
+    "suhu_res", "suhu_cert_u", "suhu_cert_k", "rh", "rh_unit", "rh_res",
+    "rh_cert_u", "rh_cert_k", "std", "env_alat", "components", "tol",
+    "presentation", "points", "display_setpoints",
+)
+SECTION_KEY_ORDER = (
+    "id", "res", "range", "unit", "quantity", "input_type", "result_mode",
+    "correction_method", "conversion", "components", "cmc", "tol",
+    "footnote", "std", "env_alat",
+)
+KEY_NOTES = {
+    "std": "daftar standar + koreksi; lihat references/txt-format.md",
+    "env_alat": "standar perekam lingkungan; lihat references/txt-format.md",
+    "components": "komponen ketidakpastian; lihat references/txt-format.md",
+    "tol": "toleransi angka, atau '5% of setpoint'",
+    "points": "daftar titik ukur sesuai profile; lihat references/txt-format.md",
+    "display_setpoints": "daftar setpoint tampilan sesuai profile",
+}
 
 
-def _split_standards(standards):
-    std_items = []
-    env_items = []
-    for item in standards or []:
-        if isinstance(item, dict) and item.get("role") == "environment":
-            env_items.append(item)
-        else:
-            std_items.append(item)
-    return std_items, env_items
+def _profile_defaults(profile, spec):
+    manifest = spec.get("manifest") or {}
+    defaults = dict(manifest.get("defaults") or {})
+    presentation = manifest.get("presentation") or {}
+    if isinstance(presentation, dict) and presentation.get("default"):
+        defaults.setdefault("presentation", presentation["default"])
+    if not profile or profile == "general":
+        base = {
+            "result_mode": "deviation",
+            "correction_method": "linear",
+            "unit": "deg C",
+            "quantity": "Temperature",
+        }
+        base.update(defaults)
+        defaults = base
+    return defaults
 
 
-def _tol_text_from_data(data):
-    conformity = data.get("conformity")
-    if isinstance(conformity, dict) and conformity.get("enabled"):
-        if (
-            conformity.get("mode", "simple") == "simple"
-            and conformity.get("tolerance_percent") is None
-            and isinstance(conformity.get("tolerance"), (int, float))
-            and not conformity.get("guard_band")
-            and not conformity.get("rule_text")
-            and set(conformity).issubset({"enabled", "mode", "tolerance", "rule_text"})
-        ):
-            return _num_text(conformity["tolerance"])
-        if (
-            conformity.get("tolerance_percent") is not None
-            and conformity.get("tolerance_basis") == "setpoint"
-            and set(conformity).issubset({
-                "enabled", "mode", "tolerance_percent", "tolerance_basis",
-                "rule_text",
-            })
-            and not conformity.get("rule_text")
-        ):
-            return f"{_num_text(conformity['tolerance_percent'])}% of setpoint"
-        return _json_text(conformity)
-    tolerance = data.get("tolerance")
-    if tolerance not in (None, "", {}):
-        if isinstance(tolerance, dict):
-            # Profile-specific tolerance object (for example time's
-            # {"value": 1, "unit": "s/min"}). Keep it intact; the parser
-            # recognizes this shape and routes it to data["tolerance"].
-            if set(tolerance).issubset({"value", "unit"}) and "value" in tolerance:
-                return _json_text(tolerance)
-            if isinstance(tolerance.get("value"), (int, float)) and not (
-                set(tolerance) - {"value", "unit"}
-            ):
-                return _json_text(tolerance)
-        if isinstance(tolerance, (int, float)):
-            return _json_text({"value": tolerance})
-    return None
-
-
-def _simple_table_points(points):
-    if not isinstance(points, list) or not points:
-        return None
-    inst_counts = set()
-    std_counts = set()
-    rows = []
-    for point in points:
-        if not isinstance(point, dict):
-            return None
-        if not set(point).issubset({"setpoint", "uut", "std"}):
-            return None
-        sp = point.get("setpoint")
-        uut = point.get("uut")
-        std = point.get("std")
-        if not isinstance(sp, (int, float)) or isinstance(sp, bool):
-            return None
-        if not isinstance(uut, list) or not isinstance(std, list):
-            return None
-        if not uut or not std:
-            return None
-        if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
-                   for v in uut + std):
-            return None
-        inst_counts.add(len(uut))
-        std_counts.add(len(std))
-        rows.append((sp, uut, std))
-    if len(inst_counts) != 1 or len(std_counts) != 1:
-        return None
-    inst_n = inst_counts.pop()
-    std_n = std_counts.pop()
-    header = ["sp"]
-    header += ["inst"] if inst_n == 1 else [f"inst{i}" for i in range(1, inst_n + 1)]
-    header += ["std"] if std_n == 1 else [f"std{i}" for i in range(1, std_n + 1)]
-    lines = [" ".join(header)]
-    for sp, uut, std in rows:
-        values = [_num_text(sp)] + [_num_text(v) for v in uut] + [
-            _num_text(v) for v in std
-        ]
-        lines.append(" ".join(values))
-    return lines
-
-
-def _emit_points(lines, points):
-    table = _simple_table_points(points)
-    if table:
-        lines.extend(table)
-    else:
-        lines.append("points: " + _json_text(points))
-
-
-def _emit_standards(lines, standards):
-    std_items, env_items = _split_standards(standards)
-    std_text = _standards_text(std_items, "standard")
-    env_text = _standards_text(env_items, "environment")
-    if std_text:
-        lines.append("std: " + std_text)
-    if env_text:
-        lines.append("env_alat: " + env_text)
-
-
-def _emit_environment(lines, environment):
-    if not isinstance(environment, dict):
-        return
-    for side, reading_key, prefix in (
-        ("temperature", "env_t", "env_t"),
-        ("humidity", "env_rh", "env_rh"),
-    ):
-        block = environment.get(side)
-        if not isinstance(block, dict):
-            continue
-        readings = block.get("readings")
-        if isinstance(readings, (list, tuple)) and readings:
-            lines.append(
-                f"{reading_key}: " + " ".join(_num_text(v) for v in readings)
-            )
-        if block.get("unit") not in (None, ""):
-            lines.append(f"{prefix}_unit: {_clean_text(block['unit'])}")
-        if block.get("resolusi") is not None:
-            lines.append(f"{prefix}_res: {_num_text(block['resolusi'])}")
-        if block.get("cert_U") is not None:
-            lines.append(f"{prefix}_cert_u: {_num_text(block['cert_U'])}")
-        if block.get("cert_k") is not None:
-            lines.append(f"{prefix}_cert_k: {_num_text(block['cert_k'])}")
-
-
-def _emit_structured(lines, data):
-    for key in ("components", "cmc", "display_setpoints"):
-        value = data.get(key)
-        if value:
-            lines.append(f"{key}: {_json_text(value)}")
-    options = data.get("options")
-    if options:
-        lines.append("options: " + _json_text(options))
-    lab = data.get("lab")
-    if isinstance(lab, dict) and lab:
-        if set(lab).issubset({"procedure", "doc_no"}):
-            if lab.get("procedure"):
-                lines.append("prosedur: " + _clean_text(lab["procedure"]))
-            if lab.get("doc_no"):
-                lines.append("doc_no: " + _clean_text(lab["doc_no"]))
-        else:
-            lines.append("lab: " + _json_text(lab))
-    tol = _tol_text_from_data(data)
-    if tol is not None:
-        lines.append("tol: " + tol)
-    conversion = data.get("conversion")
-    if conversion:
-        lines.append("conversion: " + _json_text(conversion))
-
-
-def _emit_section_fields(lines, section):
-    emitted = []
-
-    def add_line(key, text):
-        if key in emitted:
-            return
-        emitted.append(key)
-        lines.append(f"{key}: {text}")
-
-    if section.get("id") not in (None, ""):
-        add_line("id", _clean_text(section["id"]))
-    if section.get("label") not in (None, ""):
-        add_line("label", _clean_text(section["label"]))
-    if section.get("resolusi") is not None:
-        add_line("res", _num_text(section["resolusi"]))
-    if section.get("range") not in (None, ""):
-        add_line("range", _clean_text(section["range"]))
-    for key in (
-        "unit", "quantity", "input_type", "result_mode", "correction_method",
-    ):
-        if section.get(key) not in (None, ""):
-            add_line(key, _clean_text(section[key]))
-    for key in ("conversion", "components", "cmc"):
-        if section.get(key):
-            add_line(key, _json_text(section[key]))
-    if section.get("footnote") not in (None, ""):
-        add_line("footnote", _clean_text(section["footnote"]))
-    conformity = section.get("conformity")
-    if isinstance(conformity, dict) and conformity.get("enabled"):
-        tol = _tol_text_from_data({"conformity": conformity})
-        if tol is not None:
-            add_line("tol", tol)
-    elif section.get("tolerance") not in (None, "", {}):
-        tol = _tol_text_from_data({"tolerance": section["tolerance"]})
-        if tol is not None:
-            add_line("tol", tol)
-    if section.get("standards"):
-        sub = []
-        _emit_standards(sub, section["standards"])
-        for line in sub:
-            key, _sep, value = line.partition(":")
-            add_line(key, value.strip())
-
-
-def suggested_txt(data, label="input"):
-    """Serialize a full sample input dict as strict G/T/S TXT."""
-    data = copy.deepcopy(data)
-    lines = [f"# Suggested input for template/check ({label})"]
-    profile = data.get("profile") or "general"
-    lines.append(f"profile: {profile}")
-    for key in (
+def _default_order():
+    return (
         "result_mode", "correction_method", "unit", "quantity", "input_type",
-    ):
-        if data.get(key) not in (None, ""):
-            lines.append(f"{key}: {_clean_text(data[key])}")
+        "presentation",
+    )
 
-    uut = data.get("uut")
-    uut_fallback = False
-    if isinstance(uut, dict) and uut:
-        unknown = set(uut) - UUT_KNOWN
-        if unknown:
-            uut_fallback = True
-            lines.append("uut: " + _json_text(uut))
+
+def _skeleton_from_tokens(source, tokens, markers, profile, spec,
+                          template_id, variant):
+    profile = profile or "general"
+    manifest = spec.get("manifest") or {}
+    defaults = _profile_defaults(profile, spec)
+    labeled = []
+    for token in tokens:
+        match = re.match(r"S(\d+)_(.+)$", token)
+        if match:
+            labeled.append((match.group(2), True))
         else:
-            for field, key in UUT_OUT_KEYS:
-                if field in uut and uut[field] not in (None, ""):
-                    lines.append(f"{key}: {_clean_text(uut[field])}")
-            extra = uut.get("additional_reference")
-            if extra not in (None, ""):
-                lines.append("add: " + _clean_text(extra))
-            if "no_cert" in uut and "no_cer" not in uut:
-                lines.append("no_cer: " + _clean_text(uut["no_cert"]))
-    for field, key in TOP_OUT_KEYS:
-        if data.get(field) not in (None, ""):
-            lines.append(f"{key}: {_clean_text(data[field])}")
-    if data.get("resolusi") is not None:
-        lines.append("res: " + _num_text(data["resolusi"]))
-    elif (
-        not uut_fallback
-        and isinstance(uut, dict)
-        and uut.get("resolusi") is not None
-    ):
-        lines.append("res: " + _num_text(uut["resolusi"]))
-    if data.get("range") not in (None, "") and not (
-        isinstance(uut, dict) and uut.get("range") not in (None, "")
-    ):
-        lines.append("range: " + _clean_text(data["range"]))
-    if data.get("standards"):
-        _emit_standards(lines, data["standards"])
-    if data.get("environment"):
-        _emit_environment(lines, data["environment"])
-    _emit_structured(lines, data)
+            labeled.append((token, False))
+    use_sections = profile == "general" and bool(
+        markers.get("uses_section_tokens") or markers.get("needs_multi_section")
+    )
+    tool_keys = []
+    section_keys = []
 
-    tool_ident = str((uut or {}).get("nomet") or data.get("id") or "tool-1")
-    tool_ident = re.sub(r"[^A-Za-z0-9_.-]+", "-", tool_ident).strip("-") or "tool-1"
-    lines.append(f"[T {tool_ident}]")
-    if isinstance(uut, dict) and uut.get("nomet") not in (None, ""):
-        lines.append("id: " + _clean_text(uut["nomet"]))
-    elif data.get("id") not in (None, ""):
-        lines.append("id: " + _clean_text(data["id"]))
+    def add_key(target, key):
+        if key not in target:
+            target.append(key)
 
-    sections = data.get("sections")
-    if sections:
-        for index, section in enumerate(sections, start=1):
-            tag_label = section.get("label") or section.get("id") or f"Section {index}"
-            tag_label = _clean_text(tag_label).replace("]", ")")
-            lines.append(f"[S {tag_label}]")
-            _emit_section_fields(lines, section)
-            if section.get("points"):
-                _emit_points(lines, section["points"])
+    has_rows = any(re.match(r"R\d+_", base) for base, _ in labeled)
+    has_profile_rows = any(
+        re.match(re.escape(prefix) + r"\d+_", token)
+        for token in tokens
+        for prefix in spec.get("row_groups", {})
+    )
+    has_env_t = False
+    has_env_rh = False
+
+    for base, in_section in labeled:
+        if base.startswith("S") and re.match(r"^S\d+_", base):
+            continue
+        if re.match(r"R\d+_", base):
+            continue
+        key = None
+        special = None
+        if base in TOKEN_TXT_KEYS:
+            if profile == "time" and base in ("REFERENSI", "PROSEDUR"):
+                keys = ("prosedur",)
+            else:
+                keys = TOKEN_TXT_KEYS[base]
+            key = keys[0]
+        elif base.startswith("SUHU") or base.startswith("ENV_TEMP"):
+            has_env_t = True
+            key = "suhu"
+            if base.endswith("_UNIT"):
+                key = "suhu_unit"
+            elif base.endswith("_RES"):
+                key = "suhu_res"
+            elif base.endswith("_U"):
+                add_key(tool_keys, "suhu_cert_u")
+                add_key(tool_keys, "suhu_cert_k")
+                special = "suhu_cert"
+            elif base.endswith("_N"):
+                key = "suhu"
+        elif base.startswith("RH") or base.startswith("ENV_RH"):
+            has_env_rh = True
+            key = "rh"
+            if base.endswith("_UNIT"):
+                key = "rh_unit"
+            elif base.endswith("_RES"):
+                key = "rh_res"
+            elif base.endswith("_U"):
+                add_key(tool_keys, "rh_cert_u")
+                add_key(tool_keys, "rh_cert_k")
+                special = "rh_cert"
+            elif base.endswith("_N"):
+                key = "rh"
+        if not key:
+            continue
+        if special:
+            continue
+        if use_sections and in_section and key in SECTION_TXT_KEYS:
+            add_key(section_keys, key)
+        elif use_sections and key in ("unit", "quantity", "input_type", "res"):
+            # Section-specific value tokens still belong under [S] when the
+            # template is multi-section, even if written as a scalar token.
+            add_key(section_keys, key)
+        else:
+            add_key(tool_keys, key)
+
+    # Profile compute hooks (e.g. time) use structured points and standards.
+    structured_profile = bool(
+        profile != "general" and _profile_has_compute_hook(profile)
+    )
+    if profile == "general":
+        add_key(tool_keys, "id")
+        if "res" not in section_keys:
+            add_key(tool_keys, "res")
+        add_key(tool_keys, "std")
+        add_key(tool_keys, "components")
+        if "tol" in tool_keys or "tol" in section_keys:
+            pass
+        elif any(
+            re.search(r"TOL$", base) or base in ("TOLERANSI", "CONFORMITY", "RULE")
+            for base, _ in labeled
+        ):
+            add_key(tool_keys, "tol")
+        if use_sections:
+            add_key(section_keys, "id")
     else:
-        if data.get("points"):
-            _emit_points(lines, data["points"])
+        add_key(tool_keys, "id")
+        add_key(tool_keys, "std")
+        add_key(tool_keys, "components")
+        if structured_profile:
+            add_key(tool_keys, "points")
+            if has_profile_rows:
+                add_key(tool_keys, "display_setpoints")
+            if "tol" not in tool_keys and "tol" not in section_keys:
+                add_key(tool_keys, "tol")
+
+    # Order the collected keys.
+    tool_order = [k for k in TOOL_KEY_ORDER if k in tool_keys]
+    tool_order += [k for k in tool_keys if k not in tool_order]
+    section_order = [k for k in SECTION_KEY_ORDER if k in section_keys]
+    section_order += [k for k in section_keys if k not in section_order]
+
+    lines = [
+        f"# Panduan isian TXT: {template_id} "
+        f"(profile {profile}, variant {variant})",
+        "# Ganti semua <...> dengan data asli. Baris berawalan # adalah komentar.",
+        "# Key di bawah wajib untuk template ini; key opsional ada di bagian akhir.",
+        "# Urutan wajib: key global -> [G opsional] -> [T] -> [S] -> tabel data.",
+        "# [T] = satu alat = satu PDF; [S] = fungsi/range pada alat yang sama.",
+        "",
+        "# ===== GLOBAL (berlaku untuk semua [G]/[T]/[S]) =====",
+        f"profile: {profile}",
+    ]
+    for key in _default_order():
+        if key in defaults and defaults[key] not in (None, ""):
+            if use_sections and key in section_order:
+                continue
+            lines.append(f"{key}: {_clean_text(defaults[key])}")
+    lines.extend([
+        "",
+        "# ===== [G] GROUP / BATCH (opsional) =====",
+        "# [G <nama batch>]",
+        "# key global bisa ditimpa di sini; [G] baru kembali ke default global",
+        "",
+        "# ===== [T] TOOL (wajib; satu [T] = satu PDF) =====",
+        "[T <id alat>]",
+    ])
+    for key in tool_order:
+        if key in ("std", "components", "tol", "points", "display_setpoints", "env_alat"):
+            note = KEY_NOTES.get(key)
+            if note:
+                lines.append(f"# {key}: {note}")
+            lines.append(f"{key}: <isi>")
+        elif key == "id":
+            lines.append("id: <isi>")
+        elif key in defaults and key in (
+            "result_mode", "correction_method", "unit", "quantity",
+            "input_type", "presentation",
+        ):
+            continue
+        else:
+            lines.append(f"{key}: <isi>")
+
+    if use_sections:
+        lines.extend([
+            "",
+            "# ===== [S] SECTION / FUNGSI =====",
+            "# Template memakai blok/section token; duplikat [S] per fungsi/range.",
+            "[S <nama fungsi>]",
+        ])
+        if not section_order:
+            section_order = ["id", "res", "unit", "quantity"]
+        for key in section_order:
+            note = KEY_NOTES.get(key)
+            if note:
+                lines.append(f"# {key}: {note}")
+            lines.append(f"{key}: <isi>")
+        lines.extend([
+            "",
+            "# Tabel data mentah: sp = setpoint; inst = bacaan alat; std = bacaan standar.",
+            "# Kolom inst/std boleh diulang: inst1 inst2 ..., std1 std2 std3 ...",
+            "# Satu baris = satu titik; jumlah kolom harus sama dengan header.",
+            "sp inst std1 std2",
+            "<isi> <isi> <isi> <isi>",
+        ])
+    elif structured_profile:
+        pass
+    else:
+        lines.extend([
+            "",
+            "# Tabel data mentah: sp = setpoint; inst = bacaan alat; std = bacaan standar.",
+            "# Kolom inst/std boleh diulang: inst1 inst2 ..., std1 std2 std3 ...",
+            "# Satu baris = satu titik; jumlah kolom harus sama dengan header.",
+            "sp inst std1 std2",
+            "<isi> <isi> <isi> <isi>",
+        ])
+        for key in section_order:
+            if key in tool_order:
+                continue
+            if key in ("unit", "quantity", "result_mode", "correction_method"):
+                continue
+            note = KEY_NOTES.get(key)
+            if note:
+                lines.append(f"# {key}: {note}")
+            lines.append(f"{key}: <isi>")
+
+    optional = []
+    for key in ("cmc", "conversion", "env_alat", "logo_file", "options", "footnote"):
+        if key not in tool_order and key not in section_order and key not in defaults:
+            optional.append(key)
+    if has_env_t:
+        optional.extend(["suhu_unit", "suhu_res", "suhu_cert_u", "suhu_cert_k"])
+    if has_env_rh:
+        optional.extend(["rh_unit", "rh_res", "rh_cert_u", "rh_cert_k"])
+    optional = [key for key in optional if key not in tool_order]
+    if optional:
+        lines.append("")
+        lines.append("# Opsional (isi jika perlu):")
+        current = "#  "
+        for key in optional:
+            piece = key + ("," if key != optional[-1] else "")
+            if len(current) + len(piece) + 1 > 78:
+                lines.append(current.rstrip())
+                current = "#  " + piece + " "
+            else:
+                current += piece + " "
+        if current.strip() != "#":
+            lines.append(current.rstrip())
     return "\n".join(lines) + "\n"
+
+
+def suggested_txt(template_path, profile=None, template_id=None, variant=None):
+    """Build a fill-in TXT guidance skeleton for a template."""
+    path = os.path.abspath(str(template_path))
+    import render as render_mod
+    source = render_mod.load_template(path)
+    profile = profile or template_profile(path)
+    spec = profile_spec(profile)
+    tokens, markers, _issues = inspect_template_source(source, spec)
+    template_id = template_id or registry_id(path) or os.path.basename(path)
+    variant = variant or template_variant(path)
+    return _skeleton_from_tokens(
+        source, tokens, markers, profile, spec, template_id, variant
+    )
 
 
 # ---------------------------------------------------------------- template checks
@@ -1232,71 +1283,55 @@ def check_template_file(template_path, profile=None, variant=None,
             "message": f"Could not load sample input for {inferred_profile!r}: {exc}",
         })
 
-    if sample_data is not None:
+    try:
         suggested = suggested_txt(
-            sample_data, label=f"{tid or os.path.basename(template_path)} ({inferred_profile})"
+            template_path, profile=inferred_profile, template_id=tid,
+            variant=variant,
         )
         report["suggested_sha256"] = sha256_text(suggested)
         report["suggested_lines"] = len(suggested.splitlines())
-        try:
-            import txt_input
-            parsed = txt_input.parse_string(suggested, source=SUGGESTED_FILE)
-            if len(parsed) != 1:
-                issues.append({
-                    "severity": "error", "code": "suggested_input_invalid",
-                    "message": (
-                        f"Generated input.suggested.txt produced {len(parsed)} "
-                        "tools; expected one."
-                    ),
-                })
-            else:
-                parsed_result = _compute_sample(parsed[0]["data"])
-                if not parsed_result.get("ok"):
-                    issues.append({
-                        "severity": "error", "code": "suggested_input_blocked",
-                        "message": "Generated input.suggested.txt is blocked: "
-                        + json.dumps(parsed_result.get("blockers", []), ensure_ascii=False),
-                    })
-        except BaseException as exc:
+    except BaseException as exc:
+        suggested = None
+        issues.append({
+            "severity": "error", "code": "suggested_input_invalid",
+            "message": f"Could not generate {SUGGESTED_FILE}: {exc}",
+        })
+
+    if suggested is not None and check_suggested and tid not in (None, "base"):
+        status, current_sha = _registry_suggested_status(tid, suggested)
+        report["suggested_status"] = status
+        report["suggested_path"] = registry_suggested(tid)
+        if status == "missing":
             issues.append({
-                "severity": "error", "code": "suggested_input_invalid",
-                "message": f"Generated input.suggested.txt does not parse: {exc}",
+                "severity": "error", "code": "suggested_input_missing",
+                "message": (
+                    f"Missing {SUGGESTED_FILE}; run `template.py sync {tid}`."
+                ),
             })
-
-        if check_suggested and tid not in (None, "base"):
-            status, current_sha = _registry_suggested_status(tid, suggested)
-            report["suggested_status"] = status
-            report["suggested_path"] = registry_suggested(tid)
-            if status == "missing":
+        elif status == "outdated":
+            issues.append({
+                "severity": "error", "code": "suggested_input_outdated",
+                "message": (
+                    f"{SUGGESTED_FILE} differs from the template/guide; run "
+                    f"`template.py sync {tid}`."
+                ),
+            })
+        if (
+            not ignore_existing_lock
+            and lock
+            and not lock.get("_invalid")
+            and lock.get("suggested_sha256")
+        ):
+            if lock.get("suggested_sha256") != report["suggested_sha256"]:
                 issues.append({
-                    "severity": "error", "code": "suggested_input_missing",
+                    "severity": "error", "code": "suggested_hash_mismatch",
                     "message": (
-                        f"Missing {SUGGESTED_FILE}; run `template.py sync {tid}`."
+                        "Locked suggested-input hash differs from the current "
+                        "template guide; re-run sync with approval."
                     ),
                 })
-            elif status == "outdated":
-                issues.append({
-                    "severity": "error", "code": "suggested_input_outdated",
-                    "message": (
-                        f"{SUGGESTED_FILE} differs from the profile sample; run "
-                        f"`template.py sync {tid}`."
-                    ),
-                })
-            if (
-                not ignore_existing_lock
-                and lock
-                and not lock.get("_invalid")
-                and lock.get("suggested_sha256")
-            ):
-                if lock.get("suggested_sha256") != report["suggested_sha256"]:
-                    issues.append({
-                        "severity": "error", "code": "suggested_hash_mismatch",
-                        "message": (
-                            "Locked suggested-input hash differs from the current "
-                            "profile sample; re-run sync with approval."
-                        ),
-                    })
 
+    if sample_data is not None:
         structural_error = any(
             item["severity"] == "error"
             and item["code"] in (
@@ -1377,12 +1412,7 @@ def write_suggested(template_path, profile=None):
     if tid in (None, "base"):
         raise SystemExit("Only registry templates have input.suggested.txt.")
     profile = template_profile(path, profile)
-    import render as render_mod
-    source = render_mod.load_template(path)
-    spec = profile_spec(profile)
-    _, markers, _ = inspect_template_source(source, spec)
-    sample_data, _ = load_sample_data(profile, markers["needs_multi_section"])
-    text = suggested_txt(sample_data, label=f"{tid} ({profile})")
+    text = suggested_txt(path, profile=profile, template_id=tid)
     out_path = registry_suggested(tid)
     with open(out_path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
@@ -1415,6 +1445,7 @@ def write_template_lock(template_path, profile=None, variant=None,
         "token_count": len(tokens),
         "markers": markers,
         "checker_version": software_version(),
+        "checked_by": f"template.py {software_version()}",
         "checked_at": date or datetime.date.today().isoformat(),
         "approved_by": approver,
         "approved_at": date or datetime.date.today().isoformat(),

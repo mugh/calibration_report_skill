@@ -3,7 +3,7 @@
   "profile": "general",
   "variant": "default",
   "template_sha256": "6fbab3ed6d1bccda32b99fb1d46d19d0c4b12854d2813bd2d33b77b270f003ff",
-  "suggested_sha256": "1bb8cc766c5bbce3371c290f6c69033ec363bb2b53262e7212e0670147fa4c58",
+  "suggested_sha256": "b823d39546a00d9ee9ee08feed37f085efda1c82fb956179631df6b25bb4fc55",
   "tokens": [
     "ALAMAT",
     "APPROVER",
@@ -66,9 +66,10 @@
     "uses_section_tokens": false,
     "needs_multi_section": false
   },
-  "checker_version": "0.7.0",
-  "checked_at": "2026-12-18",
+  "checker_version": "0.7.1",
+  "checked_by": "template.py 0.7.1",
+  "checked_at": "2026-12-19",
   "approved_by": "Mughni Yumashar",
-  "approved_at": "2026-12-18",
-  "note": "Release 0.7.0 template lock"
+  "approved_at": "2026-12-19",
+  "note": "Release 0.7.1: skeleton input.suggested.txt and profile default template binding"
 }

@@ -212,11 +212,6 @@ STRUCTURED_KEYS = {
     "options": "dict", "conformity": "dict", "uut_json": "dict",
     "display_setpoints": "dict",
 }
-ENV_KEYS = {
-    "env_t", "env_rh", "env_t_unit", "env_rh_unit", "env_t_res",
-    "env_rh_res", "env_t_cert_u", "env_t_cert_k", "env_rh_cert_u",
-    "env_rh_cert_k",
-}
 
 
 class Scope:
@@ -746,10 +741,6 @@ def _apply_section(entries, section, outer_entries):
     return section
 
 
-def _same_value(left, right):
-    return left == right
-
-
 def _safe_stem(tool, index, data):
     uut = data.get("uut") or {}
     ident = str(uut.get("nomet") or tool.get("label") or f"tool{index}")
@@ -770,6 +761,78 @@ def _key_info(item, scope_kind):
     }
 
 
+def _json_balance(text):
+    """Return bracket balance outside JSON strings; 0 means balanced."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+    return depth
+
+
+def _prepare_lines(lines, mapped):
+    """Join multi-line JSON values into one logical metadata entry."""
+    prepared = []
+    index = 0
+    total = len(lines)
+    while index < total:
+        line_no = mapped(index + 1)
+        cleaned = _strip_inline_comment(lines[index]).strip()
+        meta = META_RE.match(cleaned)
+        if not meta:
+            prepared.append((line_no, cleaned, None))
+            index += 1
+            continue
+        key_text = meta.group(1).strip()
+        value = meta.group(2).strip()
+        starts_json = value[:1] in ("{", "[")
+        next_json = False
+        if not value:
+            look = index + 1
+            while look < total:
+                nxt = _strip_inline_comment(lines[look]).strip()
+                if nxt:
+                    break
+                look += 1
+            if look < total:
+                next_json = _strip_inline_comment(lines[look]).strip()[:1] in ("{", "[")
+        if not starts_json and not next_json:
+            prepared.append((line_no, cleaned, (key_text, value)))
+            index += 1
+            continue
+        parts = [value] if value else []
+        cursor = index + 1
+        while True:
+            if parts and _json_balance("\n".join(parts)) <= 0:
+                break
+            if cursor >= total:
+                break
+            nxt = _strip_inline_comment(lines[cursor]).strip()
+            if nxt and TAG_RE.match(nxt):
+                break
+            if nxt:
+                parts.append(nxt)
+            cursor += 1
+        combined = "\n".join(parts)
+        prepared.append((line_no, cleaned, (key_text, combined)))
+        index = cursor
+    return prepared
+
+
 def parse_text(text, source="<input>", name="input.txt", line_map=None):
     """Parse new-format TXT text into a list of tool dicts."""
     scopes = []
@@ -785,59 +848,59 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
         return line_no
 
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    for raw_line_no, raw_line in enumerate(lines, start=1):
-        line_no = mapped(raw_line_no)
-        line_text = _strip_inline_comment(raw_line).strip()
-        if not line_text or line_text == "--":
+    for line_no, line_text, meta_entry in _prepare_lines(lines, mapped):
+        if not line_text and meta_entry is None:
+            continue
+        if line_text == "--":
             continue
 
-        tag = TAG_RE.match(line_text)
-        if tag:
-            keyword = tag.group(1).lower()
-            label = (tag.group(2) or "").strip()
-            kind = (
-                "G" if keyword in ("g", "group")
-                else "T" if keyword in ("t", "tool")
-                else "S"
-            )
-            if kind == "G":
-                current_group = Scope("group", label, line_no)
-                current_tool = None
-                current_scope = current_group
-                continue
-            if kind == "T":
-                current_tool = {
-                    "label": label,
-                    "line": line_no,
-                    "scope": Scope("tool", label, line_no),
-                    "sections": [],
-                    "group": current_group,
-                }
-                tools.append(current_tool)
-                current_scope = current_tool["scope"]
-                continue
-            if current_tool is None:
-                raise TxtInputError(line_no, "[S] must follow a [T] block", source)
-            if current_tool["scope"].table is not None:
-                raise TxtInputError(
-                    line_no,
-                    "do not mix a direct [T] table with [S] sections; put the "
-                    "data table under each [S]",
-                    source,
+        if meta_entry is None:
+            tag = TAG_RE.match(line_text)
+            if tag:
+                keyword = tag.group(1).lower()
+                label = (tag.group(2) or "").strip()
+                kind = (
+                    "G" if keyword in ("g", "group")
+                    else "T" if keyword in ("t", "tool")
+                    else "S"
                 )
-            section = Scope("section", label, line_no)
-            current_tool["sections"].append(section)
-            current_scope = section
-            continue
+                if kind == "G":
+                    current_group = Scope("group", label, line_no)
+                    current_tool = None
+                    current_scope = current_group
+                    continue
+                if kind == "T":
+                    current_tool = {
+                        "label": label,
+                        "line": line_no,
+                        "scope": Scope("tool", label, line_no),
+                        "sections": [],
+                        "group": current_group,
+                    }
+                    tools.append(current_tool)
+                    current_scope = current_tool["scope"]
+                    continue
+                if current_tool is None:
+                    raise TxtInputError(line_no, "[S] must follow a [T] block", source)
+                if current_tool["scope"].table is not None:
+                    raise TxtInputError(
+                        line_no,
+                        "do not mix a direct [T] table with [S] sections; put the "
+                        "data table under each [S]",
+                        source,
+                    )
+                section = Scope("section", label, line_no)
+                current_tool["sections"].append(section)
+                current_scope = section
+                continue
 
         if current_scope is None:
             current_scope = file_scope
 
-        meta = META_RE.match(line_text)
-        if meta:
-            key_raw = meta.group(1).strip()
+        if meta_entry is not None:
+            key_raw = meta_entry[0].strip()
             key_norm = _normalize_key(key_raw)
-            value_raw = meta.group(2).strip()
+            value_raw = meta_entry[1].strip()
             alias = KEY_ALIASES.get(key_norm)
             if alias is None:
                 raise TxtInputError(
