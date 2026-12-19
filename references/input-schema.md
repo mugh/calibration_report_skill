@@ -27,7 +27,7 @@ compute/render ignore it. JSON input remains fully supported without `_txt`.
 | `correction_method` | string | `linear` (default) or `nearest`. Section and per-standard `correction_method` override it. Never extrapolates. |
 | `conversion` | object | Optional. `{"from":"mA","to":"V","factor":500}` means `UUT = std * factor`. |
 | `unit` | string | UUT unit. Default `conversion.to`, else `°C`. All report values use this unit. |
-| `quantity` | string | Measured quantity for the caption, default `Temperature`. |
+| `quantity` | string | Measured quantity for the report caption (`{{BESARAN}}`, `{{S#_BESARAN}}`, `{{S#_QUANTITY}}`). No hardcoded default; preflight flags `{{BESARAN}}` when missing. Profiles may supply a default. |
 | `input_type` | string | e.g. `TC Type J`, `PT-100`, `1mA=500V`, `-`. |
 | `barometer` | string | Display value, default `N/A`. |
 | `gravitation` | string | Display value, default `N/A`. |

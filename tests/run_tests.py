@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline unit/integration tests for laporan-kalibrasi 0.7.3.
+"""Offline unit/integration tests for laporan-kalibrasi 0.7.4.
 
 Run from the skill root:
     python tests/run_tests.py
@@ -638,6 +638,217 @@ class TemplateRegistryTests(unittest.TestCase):
         self.assertEqual(assets_hidden, {})
         self.assertTrue(info_hidden["logo_hidden"])
         self.assertTrue(info_hidden["logo_found"])
+
+    def test_preflight_explicit_na_input(self):
+        with open(
+            os.path.join(ROOT, "examples", "input.example.json"),
+            encoding="utf-8-sig",
+        ) as handle:
+            data = json.load(handle)
+        data["uut"]["nama"] = "N/A"
+        data["uut"]["no_cer"] = "N/A"
+        data["cert_no"] = "N/A"
+        del data["gravitation"]
+        result = compute.compute(data)
+        self.assertTrue(result.get("ok"), result.get("blockers"))
+        template = os.path.join(self.tmp, "explicit-na.tex")
+        with open(template, "w", encoding="utf-8") as handle:
+            handle.write(
+                "\\documentclass{article}\\begin{document}\n"
+                "{{NAMA}} {{CERT_NO}} {{UUT_NO_CERT}} {{BARO}} "
+                "{{GRAV}} {{ADDITIONAL_REFERENCE}}\n"
+                "\\end{document}\n"
+            )
+        report = preflight.check_template(data, result, template)
+        self.assertFalse(report["ok"])
+        missing = {item["token"] for item in report["missing"]}
+        self.assertEqual(missing, {"GRAV", "ADDITIONAL_REFERENCE"})
+
+        data["gravitation"] = "N/A"
+        data["additional_reference"] = "N/A"
+        report = preflight.check_template(data, result, template)
+        self.assertTrue(report["ok"], report["missing"])
+
+        txt = """
+profile: general
+result_mode: deviation
+unit: deg C
+quantity: Temperature
+nama: N/A
+merek: WIKA
+tipe: X
+sn: 1
+range: 0 - 100
+res: 0.1
+tgl: 2026-12-16
+tek: T
+app: A
+tol: 1.0
+std: [{"nomet":"S1","role":"standard","due":"2027-01-01","allowed":"Y","corrections":[{"setpoint":0,"koreksi":0},{"setpoint":100,"koreksi":0}]}]
+components: [{"name":"Resolution UUT","source":"uut_resolution","type":"B","distribution":"rectangular"}]
+[T T1]
+id: 100
+sp inst std
+0 0.0 0.0
+100 100.1 100.0
+"""
+        parsed = txt_input.parse_string(txt)[0]["data"]
+        txt_result = compute.compute(parsed)
+        self.assertTrue(txt_result.get("ok"), txt_result.get("blockers"))
+        txt_template = os.path.join(self.tmp, "explicit-na-txt.tex")
+        with open(txt_template, "w", encoding="utf-8") as handle:
+            handle.write(
+                "\\documentclass{article}\\begin{document}{{NAMA}}\\end{document}\n"
+            )
+        txt_report = preflight.check_template(parsed, txt_result, txt_template)
+        self.assertTrue(txt_report["ok"], txt_report["missing"])
+
+        time_data, _ = tr.load_sample_data("time", False)
+        time_data = json.loads(json.dumps(time_data))
+        time_data["lab"]["procedure"] = "N/A"
+        time_result = compute.compute(time_data)
+        self.assertTrue(time_result.get("ok"), time_result.get("blockers"))
+        time_template = os.path.join(self.tmp, "explicit-na-time.tex")
+        with open(time_template, "w", encoding="utf-8") as handle:
+            handle.write(
+                "\\documentclass{article}\\begin{document}"
+                "{{PROSEDUR}} {{REFERENSI}}\\end{document}\n"
+            )
+        time_report = preflight.check_template(
+            time_data, time_result, time_template
+        )
+        self.assertTrue(time_report["ok"], time_report["missing"])
+
+    def test_preflight_explicit_dash_input(self):
+        with open(
+            os.path.join(ROOT, "examples", "input.example.json"),
+            encoding="utf-8-sig",
+        ) as handle:
+            data = json.load(handle)
+        data["uut"]["nama"] = "-"
+        data["cert_no"] = "-"
+        data["gravitation"] = "-"
+        data["additional_reference"] = "-"
+        result = compute.compute(data)
+        self.assertTrue(result.get("ok"), result.get("blockers"))
+        template = os.path.join(self.tmp, "explicit-dash.tex")
+        with open(template, "w", encoding="utf-8") as handle:
+            handle.write(
+                "\\documentclass{article}\\begin{document}\n"
+                "{{NAMA}} {{CERT_NO}} {{GRAV}} {{ADDITIONAL_REFERENCE}}\n"
+                "\\end{document}\n"
+            )
+        report = preflight.check_template(data, result, template)
+        self.assertTrue(report["ok"], report["missing"])
+
+        # A generated '-' fallback must still be reported as missing.
+        del data["uut"]["nama"]
+        report = preflight.check_template(data, result, template)
+        self.assertFalse(report["ok"])
+        missing = {item["token"] for item in report["missing"]}
+        self.assertEqual(missing, {"NAMA"})
+
+        time_data, _ = tr.load_sample_data("time", False)
+        time_data = json.loads(json.dumps(time_data))
+        time_data["lab"]["procedure"] = "-"
+        time_result = compute.compute(time_data)
+        self.assertTrue(time_result.get("ok"), time_result.get("blockers"))
+        time_template = os.path.join(self.tmp, "explicit-dash-time.tex")
+        with open(time_template, "w", encoding="utf-8") as handle:
+            handle.write(
+                "\\documentclass{article}\\begin{document}"
+                "{{PROSEDUR}} {{REFERENSI}}\\end{document}\n"
+            )
+        report = preflight.check_template(
+            time_data, time_result, time_template
+        )
+        self.assertTrue(report["ok"], report["missing"])
+        time_data["lab"].pop("procedure", None)
+        report = preflight.check_template(
+            time_data, time_result, time_template
+        )
+        self.assertFalse(report["ok"])
+
+    def test_besaran_requires_quantity_without_temperature_default(self):
+        with open(
+            os.path.join(ROOT, "examples", "input.example.json"),
+            encoding="utf-8-sig",
+        ) as handle:
+            data = json.load(handle)
+        del data["quantity"]
+        result = compute.compute(data)
+        self.assertTrue(result.get("ok"), result.get("blockers"))
+        values = render.build_values(data, result)
+        self.assertEqual(values["BESARAN"], "-")
+        self.assertNotIsInstance(values["BESARAN"], render.ExplicitValue)
+        template = os.path.join(self.tmp, "besaran.tex")
+        with open(template, "w", encoding="utf-8") as handle:
+            handle.write(
+                "\\documentclass{article}\\begin{document}"
+                "{{BESARAN}}\\end{document}\n"
+            )
+        report = preflight.check_template(data, result, template)
+        self.assertFalse(report["ok"])
+        self.assertEqual(
+            {item["token"] for item in report["missing"]}, {"BESARAN"}
+        )
+
+        for explicit in ("-", "N/A"):
+            data["quantity"] = explicit
+            result = compute.compute(data)
+            self.assertTrue(result.get("ok"), result.get("blockers"))
+            report = preflight.check_template(data, result, template)
+            self.assertTrue(report["ok"], report["missing"])
+
+        data["quantity"] = "Voltage"
+        result = compute.compute(data)
+        self.assertTrue(result.get("ok"), result.get("blockers"))
+        values = render.build_values(data, result)
+        self.assertEqual(values["BESARAN"], "Voltage")
+        report = preflight.check_template(data, result, template)
+        self.assertTrue(report["ok"], report["missing"])
+
+        txt = """
+profile: general
+result_mode: deviation
+unit: deg C
+besaran: Pressure
+nama: N/A
+merek: WIKA
+tipe: X
+sn: 1
+range: 0 - 100
+res: 0.1
+tgl: 2026-12-16
+tek: T
+app: A
+tol: 1.0
+std: [{"nomet":"S1","role":"standard","due":"2027-01-01","allowed":"Y","corrections":[{"setpoint":0,"koreksi":0},{"setpoint":100,"koreksi":0}]}]
+components: [{"name":"Resolution UUT","source":"uut_resolution","type":"B","distribution":"rectangular"}]
+[T T1]
+id: 100
+sp inst std
+0 0.0 0.0
+100 100.1 100.0
+"""
+        parsed = txt_input.parse_string(txt)[0]["data"]
+        self.assertEqual(parsed["quantity"], "Pressure")
+        txt_result = compute.compute(parsed)
+        self.assertTrue(txt_result.get("ok"), txt_result.get("blockers"))
+        txt_values = render.build_values(parsed, txt_result)
+        self.assertEqual(txt_values["BESARAN"], "Pressure")
+        self.assertTrue(
+            preflight.check_template(parsed, txt_result, template)["ok"]
+        )
+
+        time_data, _ = tr.load_sample_data("time", False)
+        time_data = json.loads(json.dumps(time_data))
+        time_result = compute.compute(time_data)
+        self.assertTrue(time_result.get("ok"), time_result.get("blockers"))
+        time_values = render.build_values(time_data, time_result)
+        self.assertEqual(time_values["BESARAN"], "Time")
+        time_report = preflight.check_template(time_data, time_result, template)
+        self.assertTrue(time_report["ok"], time_report["missing"])
 
     def test_preflight_txt_hints(self):
         text = """

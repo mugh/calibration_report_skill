@@ -5,7 +5,8 @@ Run after compute.py and before render.py/calc.py. Checks the user's LaTeX
 ``.tex`` template against the values that would be filled. If a placeholder is
 unknown or resolves to '-' / 'N/A' because required information is missing,
 print the missing list and exit 2 so the agent can ask the user first instead
-of discovering leftover tokens at the end.
+of discovering leftover tokens at the end. An explicit '-' or 'N/A' supplied in
+the input is accepted; a generated missing fallback is still reported.
 
 Usage:
     python preflight.py --input input.json --result result.json \
@@ -480,8 +481,11 @@ def check_template(data, result, template, section=None):
                 entry["txt_hint"] = txt_hint
             missing.append(entry)
             continue
-        value = str(values[token]).strip()
+        raw_value = values[token]
+        value = str(raw_value).strip()
         if value in ("-", "N/A"):
+            if isinstance(raw_value, render.ExplicitValue):
+                continue
             if any(re.search(pattern, token) for pattern in SKIP_MISSING_PATTERNS):
                 continue
             entry = {

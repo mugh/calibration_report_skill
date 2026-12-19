@@ -65,10 +65,10 @@
     "uses_section_tokens": false,
     "needs_multi_section": false
   },
-  "checker_version": "0.7.3",
-  "checked_by": "template.py 0.7.3",
+  "checker_version": "0.7.4",
+  "checked_by": "template.py 0.7.4",
   "checked_at": "2026-12-19",
   "approved_by": "Mughni Yumashar",
   "approved_at": "2026-12-19",
-  "note": "Release 0.7.3: remove input.suggested.txt feature; TXT format documented in references/txt-format.md"
+  "note": "Release 0.7.4: accept explicit - and N/A in preflight; remove Temperature default for BESARAN"
 }

@@ -65,7 +65,7 @@ Use `{{LOGO}}` where the accreditation logo should appear in the template:
 | `{{TGL_KAL}}` | `uut.tanggal_kalibrasi` | `DD-MM-YY` |
 | `{{TEKNISI}}` | `uut.teknisi` | |
 | `{{APPROVER}}` | `uut.approver` | |
-| `{{BESARAN}}` | `quantity` | Default `Temperature` |
+| `{{BESARAN}}` | `quantity` (TXT: `besaran`, `qty`, `quantity`) | No hardcoded default; preflight flags it when missing. An explicit `-` or `N/A` passes. Profile default applied when available (e.g. `time` uses `Time`) |
 | `{{INPUT_TYPE}}` | `input_type` | e.g. `TC Type J` |
 | `{{UNIT}}` | UUT unit | From `unit` or `conversion.to` |
 | `{{RESULT_LABEL}}` | `Deviation` or `Correction` | From `result_mode` |

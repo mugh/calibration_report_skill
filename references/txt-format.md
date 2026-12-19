@@ -120,7 +120,7 @@ input field. Common examples:
 | `profile` / `template` / `presentation` | `profile`, `template`, `presentation`/`variant` |
 | `result_mode` | `result_mode`, `mode` |
 | `correction_method` | `correction_method`, `corr_method`, `metode_koreksi` |
-| `quantity` | `qty`, `quantity`, `besaran` |
+| `quantity` | `qty`, `quantity`, `besaran` (fills `{{BESARAN}}` / `{{S#_QUANTITY}}`; no hardcoded default) |
 | `input_type` | `input_type`, `input`, `tipe_input` |
 | `env_t` | `env_t`, `env_temp`, `suhu`, `temperature`, `suhu_ruang` |
 | `env_rh` | `env_rh`, `rh`, `humidity`, `kelembaban`, `kelembapan` |

@@ -258,11 +258,47 @@ def load_template(path):
 
 # ---------------------------------------------------------------- values
 
+MISSING_MARKERS = ("-", "N/A")
+
+
+class ExplicitValue(str):
+    """Input text explicitly set to '-' or 'N/A', not a generated fallback."""
+
+
+# Backward-compatible name for callers/tests that use the old marker class.
+ExplicitNA = ExplicitValue
+
+
+def explicit_text(value):
+    """Mark explicit '-' / 'N/A' input so preflight can tell it from a default."""
+    if isinstance(value, str) and value.strip() in MISSING_MARKERS:
+        return ExplicitValue(value)
+    return value
+
+
+def mark_explicit(raw, rendered):
+    """Mark a derived value when its raw input was an explicit missing marker."""
+    if isinstance(raw, str) and raw.strip() in MISSING_MARKERS:
+        return ExplicitValue(str(rendered))
+    return rendered
+
+
+def input_text(mapping, key, default="-"):
+    """Return an explicit input marker when the field exists, else the default."""
+    if isinstance(mapping, dict) and key in mapping:
+        return explicit_text(mapping[key])
+    return default
+
+
 def build_values(data, result):
     uut = data.get("uut", {})
     uut_res = result.get("uut", {}).get("resolusi")
     conversion = data.get("conversion") or {}
-    unit = unit_text(data.get("unit") or conversion.get("to") or "\u00b0C")
+    unit_source = data.get("unit") or conversion.get("to")
+    unit = (
+        explicit_text(unit_text(unit_source))
+        if unit_source else unit_text("\u00b0C")
+    )
     points = result.get("points", [])
     setpoints = ", ".join(f"{p['setpoint']:g}" for p in points)
     conformity = result.get("conformity", {})
@@ -306,11 +342,11 @@ def build_values(data, result):
 
     # The report certificate number is assigned by the lab and supplied by the
     # user. Never derive it from the instrument or a standard certificate.
-    cert_no = (
+    cert_raw = (
         data.get("cert_no")
-        or data.get("lab", {}).get("cert_no")
-        or "-"
+        or (data.get("lab") or {}).get("cert_no")
     )
+    cert_no = explicit_text(cert_raw) if cert_raw else "-"
 
     accreditation = result.get("accreditation") or {}
     show_logo = bool(accreditation.get("show_logo"))
@@ -334,33 +370,68 @@ def build_values(data, result):
         extra_reference = uut.get("additional_reference")
     if isinstance(extra_reference, (list, tuple)):
         extra_reference = ", ".join(str(item) for item in extra_reference if item)
-    additional_reference_text = str(extra_reference).strip() if extra_reference else "-"
+    additional_reference_text = (
+        mark_explicit(
+            extra_reference, str(extra_reference).strip() if extra_reference else "-"
+        )
+    )
+
+    baro_value = input_text(data, "barometer", "N/A")
+    grav_value = input_text(data, "gravitation", "N/A")
+
+    quantity_raw = data.get("quantity")
+    if quantity_raw:
+        besaran_value = explicit_text(quantity_raw)
+    elif (result.get("profile") or "general") != "general" and result.get("quantity"):
+        besaran_value = result.get("quantity")
+    else:
+        besaran_value = "-"
+
+    std_certs = [
+        str(s.get("no_cer"))
+        for s in correction_standards(data.get("standards", []))
+        if s.get("no_cer")
+    ]
+    std_no_cert = ", ".join(std_certs) or "-"
+    if std_certs and all(item.strip() in MISSING_MARKERS for item in std_certs):
+        std_no_cert = ExplicitValue(std_no_cert)
+
+    referensi_raw = uut.get("referensi")
+    setpoint_raw = uut.get("setpoint")
+    proc_raw = (data.get("lab") or {}).get("procedure")
+    uut_cert_raw = uut.get("no_cer") or uut.get("no_cert")
 
     values = {
-        "NOMET": uut.get("nomet", "-"),
-        "NAMA": uut.get("nama", "-"),
-        "MEREK": uut.get("merek", "-"),
-        "RANGE": uut.get("range", "-"),
-        "SETPOINT": uut.get("setpoint") or setpoints or "-",
-        "SN": uut.get("sn", "-"),
-        "TIPE": uut.get("tipe", "-"),
+        "NOMET": input_text(uut, "nomet", "-"),
+        "NAMA": input_text(uut, "nama", "-"),
+        "MEREK": input_text(uut, "merek", "-"),
+        "RANGE": input_text(uut, "range", "-"),
+        "SETPOINT": (
+            explicit_text(setpoint_raw) if setpoint_raw else (setpoints or "-")
+        ),
+        "SN": input_text(uut, "sn", "-"),
+        "TIPE": input_text(uut, "tipe", "-"),
         "RESOLUSI": res_text(uut_res, unit),
-        "REFERENSI": uut.get("referensi") or "-",
+        "REFERENSI": explicit_text(referensi_raw) if referensi_raw else "-",
         "ADDITIONAL_REFERENCE": additional_reference_text,
         "REFERENSI_TAMBAHAN": additional_reference_text,
-        "ALAMAT": uut.get("alamat", "-"),
-        "PELANGGAN": uut.get("pelanggan", "-"),
-        "TGL_TERIMA": fmt_date(uut.get("tanggal_terima")),
-        "TGL_KAL": fmt_date(uut.get("tanggal_kalibrasi")),
-        "TEKNISI": uut.get("teknisi", "-"),
-        "APPROVER": uut.get("approver", "-"),
-        "LOKASI": uut.get("lokasi", "On Site"),
+        "ALAMAT": input_text(uut, "alamat", "-"),
+        "PELANGGAN": input_text(uut, "pelanggan", "-"),
+        "TGL_TERIMA": mark_explicit(
+            uut.get("tanggal_terima"), fmt_date(uut.get("tanggal_terima"))
+        ),
+        "TGL_KAL": mark_explicit(
+            uut.get("tanggal_kalibrasi"), fmt_date(uut.get("tanggal_kalibrasi"))
+        ),
+        "TEKNISI": input_text(uut, "teknisi", "-"),
+        "APPROVER": input_text(uut, "approver", "-"),
+        "LOKASI": input_text(uut, "lokasi", "On Site"),
         "SUHU": env_text(result.get("environment", {}).get("temperature"), unit),
         "RH": env_text(result.get("environment", {}).get("humidity"), "%RH"),
-        "BARO": data.get("barometer", "N/A"),
-        "GRAV": data.get("gravitation", "N/A"),
-        "BESARAN": data.get("quantity", "Temperature"),
-        "INPUT_TYPE": data.get("input_type", "-"),
+        "BARO": baro_value,
+        "GRAV": grav_value,
+        "BESARAN": besaran_value,
+        "INPUT_TYPE": input_text(data, "input_type", "-"),
         "UNIT": unit,
         "RESULT_LABEL": "Correction" if result.get("result_mode") == "correction"
                         else "Deviation",
@@ -371,32 +442,37 @@ def build_values(data, result):
         "INSTRUMEN_ENV": instrument_text(
             data.get("standards", []), roles=("environment",)
         ),
-        "PROSEDUR": data.get("lab", {}).get("procedure", "-"),
+        "PROSEDUR": input_text(data.get("lab") or {}, "procedure", "-"),
         "TOLERANSI": tol_text,
         "CONFORMITY": conformity_text,
         "RULE": rule,
-        "FOOTNOTE": footnote_joined,
+        "FOOTNOTE": explicit_text(footnote_joined),
         "SCOPE_NOTE": scope_note,
         "ACCREDITATION_NOTE": scope_note,
-        "DOC_NO": data.get("lab", {}).get("doc_no", ""),
+        "DOC_NO": input_text(data.get("lab") or {}, "doc_no", ""),
         "STD_LIST": ", ".join(
             str(s.get("nomet"))
             for s in correction_standards(data.get("standards", []))
         ),
         "NO_CERT": cert_no,
         "CERT_NO": cert_no,
-        "STD_NO_CERT": ", ".join(
-            str(s.get("no_cer"))
-            for s in correction_standards(data.get("standards", []))
-            if s.get("no_cer")
-        ) or "-",
-        "UUT_NO_CERT": (
-            uut.get("no_cer") or uut.get("no_cert") or "-"
-        ),
+        "STD_NO_CERT": std_no_cert,
+        "UUT_NO_CERT": explicit_text(uut_cert_raw) if uut_cert_raw else "-",
         "LOGO": "",
     }
     values.update(env_tokens(result.get("environment", {}), unit))
-    values.update(result.get("profile_tokens") or {})
+    proc_explicit = (
+        isinstance(proc_raw, str) and proc_raw.strip() in MISSING_MARKERS
+    )
+    for token, value in (result.get("profile_tokens") or {}).items():
+        if (
+            token in ("REFERENSI", "PROSEDUR")
+            and proc_explicit
+            and isinstance(value, str)
+            and value.strip() == proc_raw.strip()
+        ):
+            value = ExplicitValue(value)
+        values[token] = value
 
     for index, point in enumerate(points, start=1):
         dec = point.get("decimals", {})
@@ -458,11 +534,17 @@ def build_section_values(data, result, index):
     """Return tokens for one section, prefixed with ``S<index>_``."""
     base = build_values(data, result)
     prefix = f"S{index}_"
+    quantity_value = result.get("quantity", "")
+    if (
+        isinstance(data.get("quantity"), str)
+        and data["quantity"].strip() in MISSING_MARKERS
+    ):
+        quantity_value = ExplicitValue(quantity_value)
     values = {prefix + token: value for token, value in base.items()}
     values.update({
         prefix + "ID": result.get("id", ""),
         prefix + "LABEL": result.get("label", ""),
-        prefix + "QUANTITY": result.get("quantity", ""),
+        prefix + "QUANTITY": quantity_value,
         prefix + "UNIT": unit_text(result.get("unit")),
         prefix + "STD_UNIT": unit_text(result.get("std_unit")),
         prefix + "NO": str(index),

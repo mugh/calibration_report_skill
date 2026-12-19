@@ -387,7 +387,9 @@ when rendering one section with unprefixed tokens.
 - Unknown tokens (`issue: unknown_token`) are placeholders the core and active
   profile do not produce. Missing values (`issue: missing_value`, value `-` or
   `N/A`) mean the template asks for information the input does not supply yet
-  (for example `CERT_NO`, `SUHU`, `BARO`, `ADDITIONAL_REFERENCE`).
+  (for example `CERT_NO`, `SUHU`, `BARO`, `ADDITIONAL_REFERENCE`). A generated
+  `N/A` or `-` fallback is still missing; an `N/A` or `-` typed explicitly in
+  the input is treated as supplied and passes preflight.
 - Rows that will be auto-trimmed are ignored (extra `R#` rows beyond the point
   count, and extra profile row-group rows such as `SEC_4` beyond the display
   count). Slot tokens such as `S2`/`U2` beyond the actual reading count are not
