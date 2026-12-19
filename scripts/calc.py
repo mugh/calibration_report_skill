@@ -4,7 +4,7 @@
 The PDF is an internal review document, not the calibration certificate.
 It contains four sections: instrument information, raw readings, result
 calculation, and uncertainty calculation. The sheet is built as LaTeX and
-compiled with Tectonic; no DOCX/officecli stage is used.
+compiled with Tectonic (XeLaTeX fallback); no DOCX/officecli stage is used.
 
 Usage:
     python calc.py --input input.json --result result.json \

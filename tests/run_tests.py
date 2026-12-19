@@ -1015,6 +1015,104 @@ def _tectonic_available():
     ) or bool(shutil.which("tectonic"))
 
 
+class LatexBackendTests(unittest.TestCase):
+    def test_prepare_xelatex_source_drops_pdflatex_packages(self):
+        source = (
+            "\\documentclass{article}\n"
+            "\\usepackage[utf8]{inputenc}\n"
+            "\\usepackage[T1]{fontenc}\n"
+            "\\usepackage[scaled=0.95]{helvet}\n"
+            "\\usepackage{lmodern}\n"
+            "\\usepackage[table]{xcolor}\n"
+            "\\usepackage[T1]{fontenc,array}\n"
+            "\\begin{document}\n"
+            "\\end{document}\n"
+        )
+        prepared = render.prepare_xelatex_source(source)
+        self.assertNotIn("inputenc", prepared)
+        self.assertNotIn("fontenc", prepared)
+        self.assertNotIn("helvet", prepared)
+        self.assertNotIn("lmodern", prepared)
+        self.assertIn("\\usepackage[table]{xcolor}", prepared)
+        self.assertIn("\\usepackage{array}", prepared)
+        self.assertIn("\\documentclass{article}", prepared)
+
+    def test_latex_backends_order_and_override(self):
+        with mock.patch.dict(os.environ, {"KALIBRASI_LATEX": "auto"}), \
+                mock.patch.object(render, "find_tectonic", return_value="tec"), \
+                mock.patch.object(render, "find_xelatex", return_value="xe"):
+            self.assertEqual(
+                render.latex_backends(),
+                [("tectonic", "tec"), ("xelatex", "xe")],
+            )
+        with mock.patch.dict(os.environ, {"KALIBRASI_LATEX": "auto"}), \
+                mock.patch.object(render, "find_tectonic", return_value=None), \
+                mock.patch.object(render, "find_xelatex", return_value="xe"):
+            self.assertEqual(
+                render.latex_backends(), [("xelatex", "xe")]
+            )
+        with mock.patch.dict(os.environ, {"KALIBRASI_LATEX": "xelatex"}), \
+                mock.patch.object(render, "find_xelatex", return_value="xe") as xe:
+            self.assertEqual(render.latex_backends(), [("xelatex", "xe")])
+            xe.assert_called_once()
+        with mock.patch.dict(os.environ, {"KALIBRASI_LATEX": "bogus"}):
+            with self.assertRaises(SystemExit):
+                render.latex_backends()
+
+    def test_compile_latex_falls_back_to_xelatex(self):
+        tmp = tempfile.mkdtemp(prefix="kalibrasi_xe_test_")
+        try:
+            template = os.path.join(tmp, "template.tex")
+            source = (
+                "\\documentclass{article}\n"
+                "\\usepackage[utf8]{inputenc}\n"
+                "\\usepackage[T1]{fontenc}\n"
+                "\\usepackage{lmodern}\n"
+                "\\begin{document}ok\\end{document}\n"
+            )
+            with open(template, "w", encoding="utf-8") as handle:
+                handle.write(source)
+            out_pdf = os.path.join(tmp, "out.pdf")
+
+            def fail_tectonic(*args, **kwargs):
+                raise render.LatexCompileError("relay blocked")
+
+            seen = {}
+
+            def fake_xelatex(exe, tex_path, work_dir, tex_name):
+                with open(tex_path, encoding="utf-8") as handle:
+                    seen["source"] = handle.read()
+                produced = os.path.splitext(tex_path)[0] + ".pdf"
+                with open(produced, "wb") as handle:
+                    handle.write(b"%PDF-1.4\n")
+                with open(
+                    os.path.splitext(tex_path)[0] + ".log", "w",
+                    encoding="utf-8",
+                ) as handle:
+                    handle.write("")
+                return mock.Mock(returncode=0, stdout="", stderr=""), ""
+
+            with mock.patch.dict(
+                os.environ, {"KALIBRASI_LATEX": "auto"}
+            ), mock.patch.object(
+                render, "latex_backends",
+                return_value=[("tectonic", "fake-tec"), ("xelatex", "fake-xe")],
+            ), mock.patch.object(
+                render, "_compile_tectonic", side_effect=fail_tectonic
+            ), mock.patch.object(
+                render, "_compile_xelatex", side_effect=fake_xelatex
+            ):
+                info = render.compile_latex(template, source, out_pdf)
+            self.assertTrue(os.path.isfile(out_pdf))
+            self.assertEqual(info["backend"], "xelatex")
+            self.assertIn("tectonic", info["fallback_from"])
+            self.assertNotIn("inputenc", seen["source"])
+            self.assertNotIn("fontenc", seen["source"])
+            self.assertNotIn("lmodern", seen["source"])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 @unittest.skipUnless(_tectonic_available(), "Tectonic unavailable")
 class CompileIntegrationTests(unittest.TestCase):
     def test_reference_templates_full_check(self):

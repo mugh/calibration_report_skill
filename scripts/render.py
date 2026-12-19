@@ -5,7 +5,8 @@ The template is a complete LaTeX ``.tex`` file with ``{{TOKEN}}``
 placeholders. ``[[SECTION_BEGIN]] ... [[SECTION_END]]`` blocks repeat per
 report section; ``[[ROWS_BEGIN]] ... [[ROWS_END]]`` blocks (or
 ``[[ROWS_BEGIN:GROUP]]``) repeat per data row. Values are LaTeX-escaped and
-compiled with Tectonic. Only the PDF is delivered.
+compiled with Tectonic; XeLaTeX is a fallback when Tectonic is unavailable or
+fails. Only the PDF is delivered.
 
 Usage:
     python render.py --input input.json --result result.json \
@@ -31,7 +32,10 @@ ROOT = os.path.dirname(HERE)
 BASE = os.path.join(ROOT, "assets", "base_template.tex")
 MAX_ROWS = 10
 MAX_RAW_SLOTS = 10
-TECTONIC_TIMEOUT = 900
+LATEX_TIMEOUT = 900
+TECTONIC_TIMEOUT = LATEX_TIMEOUT
+XELATEX_PASSES = 2
+XELATEX_DROP_PACKAGES = {"inputenc", "fontenc", "lmodern", "helvet"}
 
 SECTION_BEGIN = "[[SECTION_BEGIN]]"
 SECTION_END = "[[SECTION_END]]"
@@ -827,19 +831,92 @@ def prepare_logo(text, template_path, result, data):
     return text, info, logo_latex, extra_assets
 
 
-def find_tectonic():
+def _find_executable(env_name, name):
     candidates = [
-        os.environ.get("TECTONIC"),
-        shutil.which("tectonic"),
-        os.path.expanduser("~/.local/bin/tectonic"),
+        os.environ.get(env_name),
+        shutil.which(name),
+        os.path.expanduser(f"~/.local/bin/{name}"),
     ]
     for candidate in candidates:
-        if candidate and (os.path.isfile(candidate) or shutil.which(candidate)):
+        if candidate and (
+            os.path.isfile(candidate) or shutil.which(candidate)
+        ):
             return candidate
-    raise SystemExit(
-        "tectonic not found. Install Tectonic or set the TECTONIC environment "
-        "variable to its executable. See SKILL.md Requirements."
+    return None
+
+
+def find_tectonic(required=True):
+    exe = _find_executable("TECTONIC", "tectonic")
+    if exe:
+        return exe
+    if required:
+        raise SystemExit(
+            "tectonic not found. Install Tectonic or set the TECTONIC environment "
+            "variable to its executable. See SKILL.md Requirements."
+        )
+    return None
+
+
+def find_xelatex(required=True):
+    exe = _find_executable("XELATEX", "xelatex")
+    if exe:
+        return exe
+    if required:
+        raise SystemExit(
+            "xelatex not found. Install TeX Live with XeLaTeX or set the "
+            "XELATEX environment variable to its executable. "
+            "See SKILL.md Requirements."
+        )
+    return None
+
+
+def latex_backends():
+    choice = (os.environ.get("KALIBRASI_LATEX") or "auto").strip().lower()
+    if choice not in ("auto", "tectonic", "xelatex"):
+        raise SystemExit(
+            "KALIBRASI_LATEX must be 'auto', 'tectonic', or 'xelatex'."
+        )
+    if choice == "tectonic":
+        return [("tectonic", find_tectonic())]
+    if choice == "xelatex":
+        return [("xelatex", find_xelatex())]
+    backends = []
+    tectonic = find_tectonic(required=False)
+    if tectonic:
+        backends.append(("tectonic", tectonic))
+    xelatex = find_xelatex(required=False)
+    if xelatex:
+        backends.append(("xelatex", xelatex))
+    if not backends:
+        raise SystemExit(
+            "No LaTeX engine found. Install Tectonic (preferred) or XeLaTeX "
+            "(TeX Live fallback), or set TECTONIC / XELATEX to the executable. "
+            "See SKILL.md Requirements."
+        )
+    return backends
+
+
+def prepare_xelatex_source(source):
+    """Drop pdfLaTeX-only preamble packages that clash with XeLaTeX."""
+    out = []
+    pattern = re.compile(
+        r"^(\s*)\\usepackage\s*(\[[^\]]*\])?\s*\{([^}]+)\}(.*?)(\r?\n?)$"
     )
+    for line in source.splitlines(keepends=True):
+        match = pattern.match(line)
+        if match:
+            names = [name.strip() for name in match.group(3).split(",")]
+            kept = [name for name in names if name not in XELATEX_DROP_PACKAGES]
+            if not kept:
+                continue
+            if len(kept) != len(names):
+                line = (
+                    match.group(1) + "\\usepackage"
+                    + "{" + ",".join(kept) + "}"
+                    + match.group(4) + match.group(5)
+                )
+        out.append(line)
+    return "".join(out)
 
 
 def latex_log_summary(log):
@@ -873,65 +950,122 @@ def latex_error_lines(log, stderr):
     return errors[:12]
 
 
+class LatexCompileError(RuntimeError):
+    pass
+
+
+def _run_compile(cmd, cwd=None, timeout=LATEX_TIMEOUT):
+    try:
+        return subprocess.run(
+            cmd,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise LatexCompileError(
+            f"LaTeX compile timed out after {timeout}s."
+        )
+    except OSError as exc:
+        raise LatexCompileError(str(exc))
+
+
+def _read_log(work_dir, tex_name):
+    log_path = os.path.join(work_dir, os.path.splitext(tex_name)[0] + ".log")
+    if not os.path.isfile(log_path):
+        return ""
+    with open(log_path, encoding="utf-8", errors="replace") as handle:
+        return handle.read()
+
+
+def _compile_tectonic(exe, tex_path, work_dir, tex_name):
+    result = _run_compile(
+        [exe, "--outdir", work_dir, "--keep-logs", tex_path]
+    )
+    return result, _read_log(work_dir, tex_name)
+
+
+def _compile_xelatex(exe, tex_path, work_dir, tex_name):
+    cmd = [
+        exe,
+        "-interaction=nonstopmode",
+        "-halt-on-error",
+        "-file-line-error",
+        tex_name,
+    ]
+    result = None
+    for _ in range(XELATEX_PASSES):
+        result = _run_compile(cmd, cwd=work_dir)
+        if result.returncode != 0:
+            break
+    return result, _read_log(work_dir, tex_name)
+
+
 def compile_latex(template_path, source, pdf_path, extra_assets=None):
-    tectonic = find_tectonic()
+    backends = latex_backends()
     template_path = os.path.abspath(template_path)
     template_dir = os.path.dirname(template_path)
-    work_dir = tempfile.mkdtemp(prefix="kalibrasi-latex-")
-    atexit.register(shutil.rmtree, work_dir, ignore_errors=True)
-    try:
-        ignore = shutil.ignore_patterns(
-            ".git", "__pycache__", "*.aux", "*.log", "*.out", "*.pdf",
-            ".DS_Store",
-        )
-        shutil.copytree(template_dir, work_dir, dirs_exist_ok=True, ignore=ignore)
-        for dest_name, source_path in (extra_assets or {}).items():
-            safe_name = os.path.basename(str(dest_name))
-            if not safe_name:
-                continue
-            shutil.copyfile(source_path, os.path.join(work_dir, safe_name))
-        tex_name = os.path.basename(template_path)
-        tex_path = os.path.join(work_dir, tex_name)
-        with open(tex_path, "w", encoding="utf-8") as handle:
-            handle.write(source)
-        os.makedirs(os.path.dirname(os.path.abspath(pdf_path)), exist_ok=True)
+    tex_name = os.path.basename(template_path)
+    os.makedirs(os.path.dirname(os.path.abspath(pdf_path)), exist_ok=True)
+    failures = []
+    for backend, exe in backends:
+        work_dir = tempfile.mkdtemp(prefix="kalibrasi-latex-")
+        atexit.register(shutil.rmtree, work_dir, ignore_errors=True)
         try:
-            result = subprocess.run(
-                [
-                    tectonic,
-                    "--outdir", work_dir,
-                    "--keep-logs",
-                    tex_path,
-                ],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=TECTONIC_TIMEOUT,
+            ignore = shutil.ignore_patterns(
+                ".git", "__pycache__", "*.aux", "*.log", "*.out", "*.pdf",
+                ".DS_Store",
             )
-        except subprocess.TimeoutExpired:
-            raise SystemExit(
-                f"LaTeX compile timed out after {TECTONIC_TIMEOUT}s."
+            shutil.copytree(
+                template_dir, work_dir, dirs_exist_ok=True, ignore=ignore
             )
-        log_path = os.path.join(
-            work_dir, os.path.splitext(tex_name)[0] + ".log"
-        )
-        log = ""
-        if os.path.isfile(log_path):
-            with open(log_path, encoding="utf-8", errors="replace") as handle:
-                log = handle.read()
-        stderr = (result.stderr or "") + "\n" + (result.stdout or "")
-        produced = os.path.splitext(tex_path)[0] + ".pdf"
-        if result.returncode != 0 or not os.path.isfile(produced):
-            lines = latex_error_lines(log, stderr.strip())
-            raise SystemExit(
-                "LaTeX compile failed:\n"
-                + "\n".join(lines or [stderr.strip()[:500]])
-            )
-        shutil.copyfile(produced, pdf_path)
-        return latex_log_summary(log)
-    finally:
-        shutil.rmtree(work_dir, ignore_errors=True)
+            for dest_name, source_path in (extra_assets or {}).items():
+                safe_name = os.path.basename(str(dest_name))
+                if not safe_name:
+                    continue
+                shutil.copyfile(source_path, os.path.join(work_dir, safe_name))
+            tex_path = os.path.join(work_dir, tex_name)
+            compile_source = source
+            if backend == "xelatex":
+                compile_source = prepare_xelatex_source(source)
+            with open(tex_path, "w", encoding="utf-8") as handle:
+                handle.write(compile_source)
+            try:
+                if backend == "tectonic":
+                    result, log = _compile_tectonic(
+                        exe, tex_path, work_dir, tex_name
+                    )
+                else:
+                    result, log = _compile_xelatex(
+                        exe, tex_path, work_dir, tex_name
+                    )
+            except LatexCompileError as exc:
+                failures.append(f"{backend}: {exc}")
+                continue
+            stderr = (result.stderr or "") + "\n" + (result.stdout or "")
+            produced = os.path.splitext(tex_path)[0] + ".pdf"
+            if result.returncode != 0 or not os.path.isfile(produced):
+                lines = latex_error_lines(log, stderr.strip())
+                detail = "\n".join(lines or [stderr.strip()[:500]])
+                failures.append(f"{backend}: {detail}")
+                continue
+            shutil.copyfile(produced, pdf_path)
+            info = latex_log_summary(log)
+            info["backend"] = backend
+            if failures:
+                info["fallback_from"] = failures[0].split("\n", 1)[0]
+            return info
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
+    if len(failures) == 1:
+        raise SystemExit("LaTeX compile failed:\n" + failures[0])
+    raise SystemExit(
+        "LaTeX compile failed with all available engines:\n"
+        + "\n\n".join(failures)
+    )
 
 
 def render_document(template_path, values, limits, group_limits, section_count,

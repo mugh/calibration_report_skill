@@ -45,17 +45,23 @@ Check these before running any script. Do not assume this machine's paths.
 1. **Python 3.8+** with standard library only. No pip packages are needed.
    Run scripts from this skill's folder (the one containing this `SKILL.md`):
    `python scripts/compute.py ...`.
-2. **Tectonic LaTeX engine** is required by both `render.py` and `calc.py`
-   to compile the certificate and calculation sheet `.tex` files directly to
-   PDF. Scripts resolve the `TECTONIC` environment variable first, then
-   `tectonic` on `PATH`, then `~/.local/bin/tectonic`. Install Tectonic
-   (tested with 0.17.0) so `tectonic --version` works, or set `TECTONIC` to
-   its executable. The first compile downloads and caches Tectonic's default
-   TeX bundle, so it needs internet access once unless the bundle is already
-   cached. If Tectonic is missing or compilation fails, the script exits with a
-   clear error and no PDF is delivered; stop and ask the user to fix the engine
-   or template. No DOCX, officecli, Microsoft Word, or LibreOffice stage is
-   used by either PDF path.
+2. **LaTeX engine** is required by both `render.py` and `calc.py` to compile
+   the certificate and calculation sheet `.tex` files directly to PDF.
+   Tectonic is primary; XeLaTeX (TeX Live) is the fallback when Tectonic is
+   missing or its compile fails. Scripts resolve `TECTONIC`, then `tectonic`
+   on `PATH`, then `~/.local/bin/tectonic`; for the fallback they resolve
+   `XELATEX`, then `xelatex` on `PATH`, then `~/.local/bin/xelatex`. Install
+   Tectonic (tested with 0.17.0) and/or XeLaTeX from TeX Live. Tectonic's
+   first compile downloads and caches its bundle from
+   `relay.fullyjustified.net`, so it needs internet access once unless
+   cached; XeLaTeX uses local TeX Live packages. Set `KALIBRASI_LATEX` to
+   `auto` (default: Tectonic then XeLaTeX), `tectonic`, or `xelatex` to force
+   one engine. On the XeLaTeX fallback, the temporary compile copy drops
+   pdfLaTeX-only preamble packages (`inputenc`, `fontenc`, `lmodern`,
+   `helvet`) and compiles twice. If no engine is found or both fail, the
+   script exits with the LaTeX error and no PDF is delivered; stop and ask
+   the user to fix the engine or template. No DOCX, officecli, Microsoft
+   Word, or LibreOffice stage is used by either PDF path.
 3. **PDF QA** uses poppler utilities (`pdfinfo`, `pdftotext`, `pdffonts`,
    `pdfimages`, `pdftoppm`); on Linux install them with
    `sudo apt install poppler-utils`.
@@ -437,8 +443,8 @@ when rendering one section with unprefixed tokens.
 ### 7. Render PDF
 
 `--out` is the PDF path (must end in `.pdf`). Tectonic compiles the filled
-`.tex` template directly; there is no DOCX template or officecli stage. Only
-the PDF is delivered.
+`.tex` template directly, with XeLaTeX as fallback when Tectonic is missing or
+fails; there is no DOCX template or officecli stage. Only the PDF is delivered.
 
 Base template (neutral, follows the common two-page layout):
 
@@ -473,7 +479,9 @@ python scripts/render.py --input input.json --result result.json \
   --section dcv --out "Laporan_<nomet>_<YYYYMMDD>_dcv.pdf"
 ```
 
-`render.py` compiles the filled `.tex` with Tectonic. It verifies the template
+`render.py` compiles the filled `.tex` with Tectonic, falling back to XeLaTeX
+when Tectonic is missing or fails (`KALIBRASI_LATEX` overrides the engine).
+It verifies the template
 registry gate first: in production use a locked registry template (`--template
 <id>` or `--template templates/<id>/template.tex`) or `base` for single-section
 `general`; unknown or modified templates are rejected unless development mode
@@ -504,7 +512,7 @@ calculation evidence sheet only: no tolerance, no PASS/FAIL, no conformity
 status. The summary table's Conversion Factor column shows the conversion
 factor when `conversion` is active, else `-`. With a multi-section input it
 writes one block per section in the same document. It is built as LaTeX and
-compiled with Tectonic (no DOCX or officecli stage).
+compiled with Tectonic (XeLaTeX fallback; no DOCX or officecli stage).
 
 Use English labels in the calculation sheet; it is an internal document for
 review. Never deliver it when `result.ok` is false.
@@ -512,8 +520,8 @@ review. Never deliver it when `result.ok` is false.
 ### 9. QA before delivery
 
 QA runs on the final PDFs. Both the certificate and the calculation sheet are
-compiled directly from `.tex` by Tectonic; no DOCX or officecli artifact exists
-to validate or inspect. Use cheap text/metadata checks first. Render a page to
+compiled directly from `.tex`, primarily by Tectonic with XeLaTeX fallback;
+no DOCX or officecli artifact exists to validate or inspect. Use cheap text/metadata checks first. Render a page to
 PNG only
 when layout is new/changed, a check flags an issue, or a visual spot-check is
 genuinely needed; screenshots cost vision tokens.

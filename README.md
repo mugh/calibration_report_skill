@@ -21,7 +21,7 @@ In short:
 1. **The AI agent only sorts and organizes data**: reads the user's data / standard database, maps units, roles (standard vs environment), uncertainty components, sections, profile, and template into compact `[G]/[T]/[S]` TXT input (preferred) or input JSON. `txt_input.py` translates TXT to the existing internal JSON shape; it never calculates. No manual calculation.
 2. **`compute.py` performs all calculations**: standard corrections (linear interpolation or nearest point), unit conversion, deviation/correction, GUM uncertainty, CMC, conformity, and environment budgets. Output: `result.json`. If `ok=false`, the agent shows `blockers` and stops.
 3. **`preflight.py` checks the template before rendering**: if any placeholder is unknown or resolves to `-`/missing `N/A`, the agent stops and asks the user first (not after rendering). An `N/A` or `-` typed explicitly in the input is accepted; a generated fallback is still flagged. For TXT input, missing entries include `txt_hint` naming the TXT key or table column; blocked results include per-blocker TXT hints.
-4. **`render.py`** fills a LaTeX `.tex` template's placeholders, clones multi-section and row blocks, trims unused rows, and compiles the certificate PDF with Tectonic. It verifies the template registry gate first (registered and human-locked template; `KALIBRASI_TEMPLATE_DEV=1` for development only). **`calc.py`** builds the calculation evidence PDF as LaTeX with the same Tectonic engine, using a profile `calc` hook when present; no DOCX, officecli, Word, or LibreOffice stage is used. Only PDFs are delivered.
+4. **`render.py`** fills a LaTeX `.tex` template's placeholders, clones multi-section and row blocks, trims unused rows, and compiles the certificate PDF with Tectonic (XeLaTeX fallback when Tectonic is unavailable or fails). It verifies the template registry gate first (registered and human-locked template; `KALIBRASI_TEMPLATE_DEV=1` for development only). **`calc.py`** builds the calculation evidence PDF as LaTeX with the same engine, using a profile `calc` hook when present; no DOCX, officecli, Word, or LibreOffice stage is used. Only PDFs are delivered.
 5. **The AI agent performs QA on the PDFs**: checks leftover tokens and render warnings, `pdfinfo`/`pdftotext` page and content, `pdffonts` embedding, and compares sample rows against `result.json` (not recomputing by hand), then reports the PDF paths. Page rendering with `pdftoppm` is conditional-only for new/changed layouts, flagged issues, or specific suspect pages-not every page by default. `preflight.py` and `render.py` read the `.tex` template directly; the agent does not need to open it unless diagnosing a layout or token issue. Nothing calls officecli.
 
 Profiles such as `time` are also Python code (`profiles/time/hooks.py`), called by `compute.py` / `calc.py`. An AI agent may draft a new profile **during development only**; before it is used to issue reports, the profile must pass `profile_check.py`, be reviewed and locked by a human, and carry a lock file (see **Profile lifecycle & ISO/IEC 17025**). All calculations are still executed by the scripts.
@@ -193,15 +193,23 @@ If you need a calibration that `general` does not cover, you can ask another AI 
 ## Requirements
 
 1. **Python 3.8+** (standard library only, no `pip install`).
-2. **Tectonic LaTeX engine** for `render.py` and `calc.py`. Scripts resolve:
+2. **LaTeX engine** for `render.py` and `calc.py`: Tectonic is primary and
+   XeLaTeX (TeX Live) is the fallback. The script tries Tectonic first and
+   uses XeLaTeX only when Tectonic is missing or its compile fails:
    1. environment variable `TECTONIC`,
    2. `tectonic` on `PATH`,
-   3. `~/.local/bin/tectonic`.
-   Tested with Tectonic 0.17.0. The first compile downloads and caches the
-   default TeX bundle, so it needs internet access once unless already cached.
-   If Tectonic is missing or compilation fails, the script exits and no PDF is
-   delivered. Both certificate and calculation sheet use Tectonic directly; no
-   DOCX, officecli, Word, or LibreOffice is required.
+   3. `~/.local/bin/tectonic`;
+   fallback: `XELATEX`, `xelatex` on `PATH`, `~/.local/bin/xelatex`.
+   Tested with Tectonic 0.17.0. Tectonic's first compile downloads and caches
+   the default TeX bundle from `relay.fullyjustified.net`, so it needs internet
+   access once unless already cached; XeLaTeX uses local TeX Live packages.
+   Set `KALIBRASI_LATEX=auto` (default), `tectonic`, or `xelatex` to force an
+   engine. On the XeLaTeX fallback the temporary compile copy omits
+   pdfLaTeX-only preamble packages (`inputenc`, `fontenc`, `lmodern`, `helvet`)
+   and runs two passes. If no engine is found or both fail, the script exits
+   with the LaTeX error and no PDF is delivered. Both certificate and
+   calculation sheet use the same engine path; no DOCX, officecli, Word, or
+   LibreOffice is required.
 3. **PDF QA** uses poppler utilities (`pdfinfo`, `pdftotext`, `pdffonts`, `pdfimages`, `pdftoppm`).
 4. **Standards database (optional)**: the agent workflow can read `supabase-lab` / Recall System. The Python scripts do not access the database; if it is unavailable, ask the user to supply standard data manually.
 
@@ -219,11 +227,21 @@ Or clone this repo:
 git clone https://github.com/mugh/calibration_report_skill.git calibration_report_skill
 ```
 
-Install Tectonic and verify it is available:
+Install Tectonic as the primary engine and verify it is available:
 
 ```bash
 tectonic --version
 ```
+
+XeLaTeX from TeX Live is an optional fallback when Tectonic is missing or its
+compile fails (for example when the bundle relay is blocked):
+
+```bash
+xelatex --version
+```
+
+Set `KALIBRASI_LATEX=auto` (default), `tectonic`, or `xelatex` to choose the
+engine explicitly.
 
 Check the example profile:
 
@@ -284,8 +302,9 @@ omitted, the input `template:` key or the profile's registered default
 template (`base` for `general`) is used. In production the template must be
 registered and locked for the active profile (development bypass:
 `KALIBRASI_TEMPLATE_DEV=1`/`KALIBRASI_DEV=1`). Tectonic compiles the filled
-`.tex` directly; no DOCX template or working copy is used for the certificate.
-Only the PDF is delivered.
+`.tex` directly (XeLaTeX fallback when Tectonic is missing or fails); no DOCX
+template or working copy is used for the certificate. Only the PDF is
+delivered.
 
 Multi-section templates use marker blocks (the base template holds one section; use a custom `.tex` for more):
 
@@ -329,7 +348,8 @@ Reference implementation: `profiles/time/` (notes in `profiles/time/notes.md`).
 A certificate template is a complete LaTeX `.tex` document with its preamble
 and `\begin{document}...\end{document}` body. Put `{{TOKEN}}` placeholders in
 body text or table cells; `render.py` fills them from `result.json` and compiles
-the result with Tectonic. The full token list is in
+the result with Tectonic, falling back to XeLaTeX when Tectonic is missing or
+fails. The full token list is in
 `references/placeholders.md`. DOCX, PDF, or image templates are rejected; ask
 the user for a `.tex` file. Rendered values are LaTeX-escaped by `render.py`, so
 the template only needs normal LaTeX escaping for its own static text.
@@ -345,8 +365,9 @@ marker groups (`{\tiny[[SECTION_BEGIN]]` ... `}\\`) are accepted.
 
 ### Creating a single-section template
 
-1. Start from a normal LaTeX document using standard packages from Tectonic's
-   default bundle, for example:
+1. Start from a normal LaTeX document using standard packages available in
+   Tectonic's default bundle or TeX Live (for the XeLaTeX fallback), for
+   example:
    ```latex
    \documentclass[10pt]{article}
    \usepackage[a4paper,margin=1.8cm]{geometry}
