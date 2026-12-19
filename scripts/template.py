@@ -8,7 +8,7 @@ Subcommands:
                 [--blank] [--force]
     preview [<id|path>] [--profile PROFILE] [--all] [--force]
     check   <id|path> [--profile PROFILE] [--variant VARIANT]
-                [--no-compile] [--no-suggested]
+                [--no-compile]
     sync    [<id> ...] [--profile PROFILE] [--all]
                 [--approver "Human Name"] [--date YYYY-MM-DD] [--note TEXT]
                 [--no-compile]
@@ -131,7 +131,6 @@ def cmd_check(args):
         profile=args.profile,
         variant=args.variant,
         compile_check=not args.no_compile,
-        check_suggested=not args.no_suggested,
     )
     return _print(report, 0 if report.get("ok") else 1)
 
@@ -220,12 +219,10 @@ def build_parser():
     p_check.add_argument("--variant", default=None, help="Variant override.")
     p_check.add_argument("--no-compile", action="store_true",
                          help="Skip LaTeX compile check.")
-    p_check.add_argument("--no-suggested", action="store_true",
-                         help="Skip registry input.suggested.txt comparison.")
     p_check.set_defaults(func=cmd_check)
 
     p_sync = sub.add_parser(
-        "sync", help="Regenerate suggested TXT, check, and optionally lock."
+        "sync", help="Check and optionally lock registry templates."
     )
     p_sync.add_argument("ids", nargs="*", help="Registry template id(s).")
     p_sync.add_argument("--profile", default=None,

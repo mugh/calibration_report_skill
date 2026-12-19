@@ -1,18 +1,18 @@
 {
   "name": "calibration_report_skill",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "approved_by": "Mughni Yumashar",
   "approved_at": "2026-12-19",
-  "note": "Release 0.7.2: English user-facing outputs, {{LOGO}} placeholder from assets folder, remove legacy logo detection",
+  "note": "Release 0.7.3: remove input.suggested.txt feature; TXT format documented in references/txt-format.md",
   "files": {
-    "VERSION": "d0176718bd214ce8474c06ed61c395ca113fdfc2acdd86d9aa9933b40d9b561e",
+    "VERSION": "9c788a838dc1f6bfd80fa39757a95f94260071c35011c9a05301da1c73507657",
     "scripts/compute.py": "e2a97398dbef0c3cec3ec76683c3b4bb5402c0c0935b5bced0c30c405a96e365",
     "scripts/render.py": "1b79028c8908cbc8cfa25279f33611efee32cc2815b200afe2c43c6bda2023a7",
     "scripts/calc.py": "c60c30628a5f3c69dc0ee1f92f7ca31ab9447290130d5936529d8f6df7bc0402",
     "scripts/preflight.py": "f73fc15834c2be70ba7b1a4724b66da5400fa179237bbec1b54b6b9381aff405",
     "scripts/txt_input.py": "d5b3ce4fbe0a96ead7adfbe7e29dde991f68ed0bbde388d9d197378dac495a88",
-    "scripts/template.py": "801eb0e66184438e04021bf7aa591340807d0c2d6a8a1a021c21522c670ece38",
-    "scripts/template_registry.py": "53da1ea2f1609a6718e4d901d88f32b940900f6737027b55ccfee30fa4bb7470",
+    "scripts/template.py": "4ab067676d9da2d874cac75f8fbee54147d4729c28add7ba66a2eba93a7775ca",
+    "scripts/template_registry.py": "aee6164a7c75a0351189cf1faca8a3e13b7d4a8ce41877835d4bbdce687e24ec",
     "assets/base_template.tex": "6951695c136d24414f3357fe18ac3f58a10a15141f2db782482a65b042c2e4b3",
     "assets/logo_iso17025.png": "f08d40fcebd50ed24fa3ba9b3c31a8d2917383fa5ebbc20de7b5e15acdde6030"
   }

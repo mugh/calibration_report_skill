@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Template registry: token/marker checks, locks, suggested TXT, previews.
+"""Template registry: token/marker checks, locks, previews.
 
 A registered template lives at ``templates/<id>/template.tex`` next to
-``template.lock.json`` and ``input.suggested.txt``.  Template locks are
-separate from ``profile.lock.json`` and the core ``release.lock.json``.
-Production rendering requires a matching template lock; development modes
+``template.lock.json``.  Template locks are separate from
+``profile.lock.json`` and the core ``release.lock.json``. Production rendering
+requires a matching template lock; development modes
 (``KALIBRASI_TEMPLATE_DEV=1`` or ``KALIBRASI_DEV=1``) bypass the gate.
 """
 
@@ -28,7 +28,6 @@ PROFILES_DIR = os.path.join(ROOT, "profiles")
 CACHE_DIR = os.path.join(ROOT, "cache", "preview")
 TEMPLATE_FILE = "template.tex"
 LOCK_FILE = "template.lock.json"
-SUGGESTED_FILE = "input.suggested.txt"
 TEMPLATE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 META_RE = re.compile(r"^%\s*kalibrasi-template:\s*(.*)$", re.M)
 MARKER_RE = re.compile(r"\[\[([^\[\]\n]*)\]\]")
@@ -218,10 +217,6 @@ def registry_template(tid):
     return os.path.join(TEMPLATES_DIR, tid, TEMPLATE_FILE)
 
 
-def registry_suggested(tid):
-    return os.path.join(TEMPLATES_DIR, tid, SUGGESTED_FILE)
-
-
 def registry_lock_path(tid):
     return os.path.join(TEMPLATES_DIR, tid, LOCK_FILE)
 
@@ -310,18 +305,6 @@ def template_profile(template_path, override=None):
     lock = read_lock(path)
     if isinstance(lock, dict) and not lock.get("_invalid") and lock.get("profile"):
         return str(lock["profile"])
-    tid = registry_id(path)
-    if tid not in (None, "base"):
-        suggested = registry_suggested(tid)
-        if os.path.isfile(suggested):
-            try:
-                with open(suggested, encoding="utf-8-sig") as handle:
-                    for line in handle:
-                        match = re.match(r"^\s*profile\s*:\s*(\S+)", line)
-                        if match:
-                            return match.group(1)
-            except OSError:
-                pass
     return "general"
 
 
@@ -516,402 +499,6 @@ def load_sample_data(profile, needs_multi=False):
         data = _as_multisection(data)
     data.setdefault("profile", profile)
     return data, candidates[0]
-
-
-# ---------------------------------------------------------------- suggested TXT
-
-def _clean_text(text):
-    return re.sub(r"[\r\n]+", " ", str(text)).strip()
-
-
-TOKEN_TXT_KEYS = {
-    "NOMET": ("id",),
-    "NAMA": ("nama",),
-    "MEREK": ("merek",),
-    "TIPE": ("tipe",),
-    "SN": ("sn",),
-    "RANGE": ("range",),
-    "RESOLUSI": ("res",),
-    "REFERENSI": ("ref",),
-    "ADDITIONAL_REFERENCE": ("add",),
-    "REFERENSI_TAMBAHAN": ("add",),
-    "ALAMAT": ("alamat",),
-    "PELANGGAN": ("pelanggan",),
-    "LOKASI": ("lokasi",),
-    "TGL_TERIMA": ("trm",),
-    "TGL_KAL": ("tgl",),
-    "TEKNISI": ("tek",),
-    "APPROVER": ("app",),
-    "CERT_NO": ("cert_no",),
-    "NO_CERT": ("cert_no",),
-    "UUT_NO_CERT": ("no_cer",),
-    "PROSEDUR": ("prosedur",),
-    "DOC_NO": ("doc_no",),
-    "FOOTNOTE": ("footnote",),
-    "BARO": ("baro",),
-    "GRAV": ("grav",),
-    "BESARAN": ("quantity",),
-    "QUANTITY": ("quantity",),
-    "INPUT_TYPE": ("input_type",),
-    "UNIT": ("unit",),
-    "STD_LIST": ("std",),
-    "INSTRUMEN": ("std",),
-    "INSTRUMEN_KOREKSI": ("std",),
-    "INSTRUMEN_ENV": ("env_alat",),
-    "STD_NO_CERT": ("std",),
-    "TOLERANSI": ("tol",),
-    "CONFORMITY": ("tol",),
-    "RULE": ("tol",),
-}
-SECTION_TXT_KEYS = {
-    "id", "res", "range", "unit", "quantity", "input_type",
-    "result_mode", "correction_method", "conversion", "components",
-    "cmc", "tol", "footnote", "std", "env_alat",
-}
-TOOL_KEY_ORDER = (
-    "id", "nama", "merek", "tipe", "sn", "range", "lokasi", "pelanggan",
-    "alamat", "trm", "tgl", "tek", "app", "ref", "add", "cert_no", "no_cer",
-    "prosedur", "doc_no", "footnote", "baro", "grav", "suhu", "suhu_unit",
-    "suhu_res", "suhu_cert_u", "suhu_cert_k", "rh", "rh_unit", "rh_res",
-    "rh_cert_u", "rh_cert_k", "std", "env_alat", "components", "tol",
-    "presentation", "points", "display_setpoints",
-)
-SECTION_KEY_ORDER = (
-    "id", "res", "range", "unit", "quantity", "input_type", "result_mode",
-    "correction_method", "conversion", "components", "cmc", "tol",
-    "footnote", "std", "env_alat",
-)
-SKELETON_OUT_KEYS = {
-    "id": "id",
-    "nama": "name",
-    "merek": "manufacturer",
-    "tipe": "type",
-    "sn": "serial_number",
-    "range": "range",
-    "res": "resolution",
-    "lokasi": "location",
-    "pelanggan": "customer",
-    "alamat": "address",
-    "trm": "received_date",
-    "tgl": "calibration_date",
-    "tek": "technician",
-    "app": "approver",
-    "ref": "reference",
-    "add": "additional_reference",
-    "cert_no": "certificate_no",
-    "no_cer": "instrument_no_cert",
-    "prosedur": "procedure",
-    "doc_no": "document_no",
-    "footnote": "footnote",
-    "baro": "barometer",
-    "grav": "gravitation",
-    "suhu": "temperature",
-    "suhu_unit": "env_t_unit",
-    "suhu_res": "env_t_res",
-    "suhu_cert_u": "env_t_cert_u",
-    "suhu_cert_k": "env_t_cert_k",
-    "rh": "humidity",
-    "rh_unit": "env_rh_unit",
-    "rh_res": "env_rh_res",
-    "rh_cert_u": "env_rh_cert_u",
-    "rh_cert_k": "env_rh_cert_k",
-    "std": "standard",
-    "env_alat": "environment_standard",
-    "components": "components",
-    "tol": "tolerance",
-    "unit": "unit",
-    "quantity": "quantity",
-    "input_type": "input_type",
-    "result_mode": "result_mode",
-    "correction_method": "correction_method",
-    "conversion": "conversion",
-    "cmc": "cmc",
-    "presentation": "presentation",
-    "points": "points",
-    "display_setpoints": "display_setpoints",
-}
-KEY_NOTES = {
-    "std": "list of standards + corrections; see references/txt-format.md",
-    "env_alat": "environment recorder standards; see references/txt-format.md",
-    "components": "uncertainty components; see references/txt-format.md",
-    "tol": "numeric tolerance, or '5% of setpoint'",
-    "points": "measurement points per profile; see references/txt-format.md",
-    "display_setpoints": "display setpoints per profile",
-}
-
-
-def _out_key(key):
-    return SKELETON_OUT_KEYS.get(key, key)
-
-
-def _profile_defaults(profile, spec):
-    manifest = spec.get("manifest") or {}
-    defaults = dict(manifest.get("defaults") or {})
-    presentation = manifest.get("presentation") or {}
-    if isinstance(presentation, dict) and presentation.get("default"):
-        defaults.setdefault("presentation", presentation["default"])
-    if not profile or profile == "general":
-        base = {
-            "result_mode": "deviation",
-            "correction_method": "linear",
-            "unit": "deg C",
-            "quantity": "Temperature",
-        }
-        base.update(defaults)
-        defaults = base
-    return defaults
-
-
-def _default_order():
-    return (
-        "result_mode", "correction_method", "unit", "quantity", "input_type",
-        "presentation",
-    )
-
-
-def _skeleton_from_tokens(source, tokens, markers, profile, spec,
-                          template_id, variant):
-    profile = profile or "general"
-    manifest = spec.get("manifest") or {}
-    defaults = _profile_defaults(profile, spec)
-    labeled = []
-    for token in tokens:
-        match = re.match(r"S(\d+)_(.+)$", token)
-        if match:
-            labeled.append((match.group(2), True))
-        else:
-            labeled.append((token, False))
-    use_sections = profile == "general" and bool(
-        markers.get("uses_section_tokens") or markers.get("needs_multi_section")
-    )
-    tool_keys = []
-    section_keys = []
-
-    def add_key(target, key):
-        if key not in target:
-            target.append(key)
-
-    has_rows = any(re.match(r"R\d+_", base) for base, _ in labeled)
-    has_profile_rows = any(
-        re.match(re.escape(prefix) + r"\d+_", token)
-        for token in tokens
-        for prefix in spec.get("row_groups", {})
-    )
-    has_env_t = False
-    has_env_rh = False
-
-    for base, in_section in labeled:
-        if base.startswith("S") and re.match(r"^S\d+_", base):
-            continue
-        if re.match(r"R\d+_", base):
-            continue
-        key = None
-        special = None
-        if base in TOKEN_TXT_KEYS:
-            if profile == "time" and base in ("REFERENSI", "PROSEDUR"):
-                keys = ("prosedur",)
-            else:
-                keys = TOKEN_TXT_KEYS[base]
-            key = keys[0]
-        elif base.startswith("SUHU") or base.startswith("ENV_TEMP"):
-            has_env_t = True
-            key = "suhu"
-            if base.endswith("_UNIT"):
-                key = "suhu_unit"
-            elif base.endswith("_RES"):
-                key = "suhu_res"
-            elif base.endswith("_U"):
-                add_key(tool_keys, "suhu_cert_u")
-                add_key(tool_keys, "suhu_cert_k")
-                special = "suhu_cert"
-            elif base.endswith("_N"):
-                key = "suhu"
-        elif base.startswith("RH") or base.startswith("ENV_RH"):
-            has_env_rh = True
-            key = "rh"
-            if base.endswith("_UNIT"):
-                key = "rh_unit"
-            elif base.endswith("_RES"):
-                key = "rh_res"
-            elif base.endswith("_U"):
-                add_key(tool_keys, "rh_cert_u")
-                add_key(tool_keys, "rh_cert_k")
-                special = "rh_cert"
-            elif base.endswith("_N"):
-                key = "rh"
-        if not key:
-            continue
-        if special:
-            continue
-        if use_sections and in_section and key in SECTION_TXT_KEYS:
-            add_key(section_keys, key)
-        elif use_sections and key in ("unit", "quantity", "input_type", "res"):
-            # Section-specific value tokens still belong under [S] when the
-            # template is multi-section, even if written as a scalar token.
-            add_key(section_keys, key)
-        else:
-            add_key(tool_keys, key)
-
-    # Profile compute hooks (e.g. time) use structured points and standards.
-    structured_profile = bool(
-        profile != "general" and _profile_has_compute_hook(profile)
-    )
-    if profile == "general":
-        add_key(tool_keys, "id")
-        if "res" not in section_keys:
-            add_key(tool_keys, "res")
-        add_key(tool_keys, "std")
-        add_key(tool_keys, "components")
-        if "tol" in tool_keys or "tol" in section_keys:
-            pass
-        elif any(
-            re.search(r"TOL$", base) or base in ("TOLERANSI", "CONFORMITY", "RULE")
-            for base, _ in labeled
-        ):
-            add_key(tool_keys, "tol")
-        if use_sections:
-            add_key(section_keys, "id")
-    else:
-        add_key(tool_keys, "id")
-        add_key(tool_keys, "std")
-        add_key(tool_keys, "components")
-        if structured_profile:
-            add_key(tool_keys, "points")
-            if has_profile_rows:
-                add_key(tool_keys, "display_setpoints")
-            if "tol" not in tool_keys and "tol" not in section_keys:
-                add_key(tool_keys, "tol")
-
-    # Order the collected keys.
-    tool_order = [k for k in TOOL_KEY_ORDER if k in tool_keys]
-    tool_order += [k for k in tool_keys if k not in tool_order]
-    section_order = [k for k in SECTION_KEY_ORDER if k in section_keys]
-    section_order += [k for k in section_keys if k not in section_order]
-
-    lines = [
-        f"# TXT input guide: {template_id} "
-        f"(profile {profile}, variant {variant})",
-        "# Replace every <...> with real data. Lines starting with # are comments.",
-        "# Keys below are required by this template; optional keys are at the end.",
-        "# Required order: global keys -> optional [G] -> [T] -> [S] -> data table.",
-        "# [T] = one tool = one PDF; [S] = function/range within the same tool.",
-        "",
-        "# ===== GLOBAL (applies to all [G]/[T]/[S]) =====",
-        f"profile: {profile}",
-    ]
-    for key in _default_order():
-        if key in defaults and defaults[key] not in (None, ""):
-            if use_sections and key in section_order:
-                continue
-            lines.append(f"{_out_key(key)}: {_clean_text(defaults[key])}")
-    lines.extend([
-        "",
-        "# ===== [G] GROUP / BATCH (optional) =====",
-        "# [G <batch name>]",
-        "# global keys can be overridden here; a new [G] resets to global defaults",
-        "",
-        "# ===== [T] TOOL (required; one [T] = one PDF) =====",
-        "[T <tool id>]",
-    ])
-    for key in tool_order:
-        out_key = _out_key(key)
-        if key in ("std", "components", "tol", "points", "display_setpoints", "env_alat"):
-            note = KEY_NOTES.get(key)
-            if note:
-                lines.append(f"# {out_key}: {note}")
-            lines.append(f"{out_key}: <value>")
-        elif key in defaults and key in (
-            "result_mode", "correction_method", "unit", "quantity",
-            "input_type", "presentation",
-        ):
-            continue
-        else:
-            lines.append(f"{out_key}: <value>")
-
-    if use_sections:
-        lines.extend([
-            "",
-            "# ===== [S] SECTION / FUNCTION =====",
-            "# Template uses section blocks/tokens; duplicate [S] per function/range.",
-            "[S <section name>]",
-        ])
-        if not section_order:
-            section_order = ["id", "res", "unit", "quantity"]
-        for key in section_order:
-            note = KEY_NOTES.get(key)
-            out_key = _out_key(key)
-            if note:
-                lines.append(f"# {out_key}: {note}")
-            lines.append(f"{out_key}: <value>")
-        lines.extend([
-            "",
-            "# Raw data table: sp = setpoint; inst = instrument reading; std = standard reading.",
-            "# inst/std columns may repeat: inst1 inst2 ..., std1 std2 std3 ...",
-            "# One row = one point; column count must match the header.",
-            "sp inst std1 std2",
-            "<value> <value> <value> <value>",
-        ])
-    elif structured_profile:
-        pass
-    else:
-        lines.extend([
-            "",
-            "# Raw data table: sp = setpoint; inst = instrument reading; std = standard reading.",
-            "# inst/std columns may repeat: inst1 inst2 ..., std1 std2 std3 ...",
-            "# One row = one point; column count must match the header.",
-            "sp inst std1 std2",
-            "<value> <value> <value> <value>",
-        ])
-        for key in section_order:
-            if key in tool_order:
-                continue
-            if key in ("unit", "quantity", "result_mode", "correction_method"):
-                continue
-            note = KEY_NOTES.get(key)
-            out_key = _out_key(key)
-            if note:
-                lines.append(f"# {out_key}: {note}")
-            lines.append(f"{out_key}: <value>")
-
-    optional = []
-    for key in ("cmc", "conversion", "env_alat", "logo_file", "options", "footnote"):
-        if key not in tool_order and key not in section_order and key not in defaults:
-            optional.append(key)
-    if has_env_t:
-        optional.extend(["suhu_unit", "suhu_res", "suhu_cert_u", "suhu_cert_k"])
-    if has_env_rh:
-        optional.extend(["rh_unit", "rh_res", "rh_cert_u", "rh_cert_k"])
-    optional = [key for key in optional if key not in tool_order]
-    if optional:
-        lines.append("")
-        lines.append("# Optional keys (fill if needed):")
-        current = "#  "
-        names = [_out_key(key) for key in optional]
-        for index, key in enumerate(names):
-            piece = key + ("," if index < len(names) - 1 else "")
-            if len(current) + len(piece) + 1 > 78:
-                lines.append(current.rstrip())
-                current = "#  " + piece + " "
-            else:
-                current += piece + " "
-        if current.strip() != "#":
-            lines.append(current.rstrip())
-    return "\n".join(lines) + "\n"
-
-
-def suggested_txt(template_path, profile=None, template_id=None, variant=None):
-    """Build a fill-in TXT guidance skeleton for a template."""
-    path = os.path.abspath(str(template_path))
-    import render as render_mod
-    source = render_mod.load_template(path)
-    profile = profile or template_profile(path)
-    spec = profile_spec(profile)
-    tokens, markers, _issues = inspect_template_source(source, spec)
-    template_id = template_id or registry_id(path) or os.path.basename(path)
-    variant = variant or template_variant(path)
-    return _skeleton_from_tokens(
-        source, tokens, markers, profile, spec, template_id, variant
-    )
 
 
 # ---------------------------------------------------------------- template checks
@@ -1185,21 +772,8 @@ def _render_sample(template_path, sample_data, pdf_path, timeout=300):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def _registry_suggested_status(tid, generated_text):
-    path = registry_suggested(tid)
-    if not os.path.isfile(path):
-        return "missing", None
-    try:
-        with open(path, encoding="utf-8-sig") as handle:
-            current = handle.read()
-    except OSError:
-        return "missing", None
-    return ("current" if current == generated_text else "outdated"), sha256_text(current)
-
-
 def check_template_file(template_path, profile=None, variant=None,
-                        compile_check=True, check_suggested=True,
-                        ignore_existing_lock=False):
+                        compile_check=True, ignore_existing_lock=False):
     """Run the full template check and return a JSON-serializable report."""
     template_path = os.path.abspath(str(template_path))
     tid = registry_id(template_path)
@@ -1220,8 +794,6 @@ def check_template_file(template_path, profile=None, variant=None,
         "warnings": [],
         "latex": None,
         "leftover_tokens": [],
-        "suggested_sha256": None,
-        "suggested_status": None,
         "locked": False,
     }
     issues = report["issues"]
@@ -1338,54 +910,6 @@ def check_template_file(template_path, profile=None, variant=None,
             "message": f"Could not load sample input for {inferred_profile!r}: {exc}",
         })
 
-    try:
-        suggested = suggested_txt(
-            template_path, profile=inferred_profile, template_id=tid,
-            variant=variant,
-        )
-        report["suggested_sha256"] = sha256_text(suggested)
-        report["suggested_lines"] = len(suggested.splitlines())
-    except BaseException as exc:
-        suggested = None
-        issues.append({
-            "severity": "error", "code": "suggested_input_invalid",
-            "message": f"Could not generate {SUGGESTED_FILE}: {exc}",
-        })
-
-    if suggested is not None and check_suggested and tid not in (None, "base"):
-        status, current_sha = _registry_suggested_status(tid, suggested)
-        report["suggested_status"] = status
-        report["suggested_path"] = registry_suggested(tid)
-        if status == "missing":
-            issues.append({
-                "severity": "error", "code": "suggested_input_missing",
-                "message": (
-                    f"Missing {SUGGESTED_FILE}; run `template.py sync {tid}`."
-                ),
-            })
-        elif status == "outdated":
-            issues.append({
-                "severity": "error", "code": "suggested_input_outdated",
-                "message": (
-                    f"{SUGGESTED_FILE} differs from the template/guide; run "
-                    f"`template.py sync {tid}`."
-                ),
-            })
-        if (
-            not ignore_existing_lock
-            and lock
-            and not lock.get("_invalid")
-            and lock.get("suggested_sha256")
-        ):
-            if lock.get("suggested_sha256") != report["suggested_sha256"]:
-                issues.append({
-                    "severity": "error", "code": "suggested_hash_mismatch",
-                    "message": (
-                        "Locked suggested-input hash differs from the current "
-                        "template guide; re-run sync with approval."
-                    ),
-                })
-
     if sample_data is not None:
         structural_error = any(
             item["severity"] == "error"
@@ -1461,19 +985,6 @@ def check_template_file(template_path, profile=None, variant=None,
     return report
 
 
-def write_suggested(template_path, profile=None):
-    path = os.path.abspath(str(template_path))
-    tid = registry_id(path)
-    if tid in (None, "base"):
-        raise SystemExit("Only registry templates have input.suggested.txt.")
-    profile = template_profile(path, profile)
-    text = suggested_txt(path, profile=profile, template_id=tid)
-    out_path = registry_suggested(tid)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
-    return out_path, text
-
-
 def write_template_lock(template_path, profile=None, variant=None,
                         approver=None, date=None, note=""):
     path = os.path.abspath(str(template_path))
@@ -1488,14 +999,11 @@ def write_template_lock(template_path, profile=None, variant=None,
     source = render_mod.load_template(path)
     spec = profile_spec(profile)
     tokens, markers, _ = inspect_template_source(source, spec)
-    suggested_path = registry_suggested(tid)
-    suggested_sha = sha256_file(suggested_path) if os.path.isfile(suggested_path) else None
     lock = {
         "id": tid,
         "profile": profile,
         "variant": variant,
         "template_sha256": sha256_file(path),
-        "suggested_sha256": suggested_sha,
         "tokens": tokens,
         "token_count": len(tokens),
         "markers": markers,
@@ -1525,8 +1033,6 @@ def list_templates(profile=None):
         "path": os.path.abspath(BASE_TEMPLATE),
         "status": "locked",
         "locked": True,
-        "suggested": None,
-        "suggested_status": "n/a",
     }
     if not profile or profile == "general":
         try:
@@ -1547,7 +1053,6 @@ def list_templates(profile=None):
         status = "unlocked"
         lock_profile = None
         lock_variant = None
-        suggested_status = None
         if lock is not None:
             if lock.get("_invalid"):
                 status = "invalid_lock"
@@ -1565,21 +1070,6 @@ def list_templates(profile=None):
                     status = "unlocked"
                 else:
                     status = "locked"
-                suggested_path = lock.get("suggested_sha256")
-                if suggested_path and os.path.isfile(registry_suggested(tid)):
-                    suggested_status = (
-                        "current"
-                        if sha256_file(registry_suggested(tid)) == suggested_path
-                        else "outdated"
-                    )
-                elif os.path.isfile(registry_suggested(tid)):
-                    suggested_status = "unlocked"
-                else:
-                    suggested_status = "missing"
-        else:
-            suggested_status = (
-                "present" if os.path.isfile(registry_suggested(tid)) else "missing"
-            )
         entry = {
             "id": tid,
             "profile": meta_profile,
@@ -1590,8 +1080,6 @@ def list_templates(profile=None):
             "locked": locked,
             "lock_profile": lock_profile,
             "lock_variant": lock_variant,
-            "suggested": registry_suggested(tid),
-            "suggested_status": suggested_status,
         }
         try:
             import render as render_mod
@@ -1615,18 +1103,10 @@ def show_template(ref):
         "path": path,
         "template_sha256": sha256_file(path) if os.path.isfile(path) else None,
         "lock": read_lock(path) if tid not in (None, "base") else None,
-        "suggested": None,
         "tokens": [],
         "markers": {},
         "verification": None,
     }
-    if tid not in (None, "base"):
-        suggested = registry_suggested(tid)
-        info["suggested"] = {
-            "path": suggested,
-            "exists": os.path.isfile(suggested),
-            "sha256": sha256_file(suggested) if os.path.isfile(suggested) else None,
-        }
     try:
         spec = profile_spec(profile)
         import render as render_mod
@@ -1851,12 +1331,10 @@ def new_template(tid, profile="general", variant="default", blank=False,
     lock_path = registry_lock_path(tid)
     if os.path.isfile(lock_path):
         os.remove(lock_path)
-    suggested_path, _ = write_suggested(path, profile)
     return {
         "id": tid,
         "folder": folder,
         "template": path,
-        "suggested": suggested_path,
         "profile": profile,
         "variant": variant,
         "locked": False,
@@ -1895,10 +1373,9 @@ def sync_templates(ids=None, profile=None, approver=None, date=None,
             failed = True
             continue
         tpl_profile = template_profile(path, profile)
-        suggested_path, _ = write_suggested(path, tpl_profile)
         report = check_template_file(
             path, profile=tpl_profile, compile_check=compile_check,
-            check_suggested=True, ignore_existing_lock=True,
+            ignore_existing_lock=True,
         )
         locked_path = None
         if report["ok"] and approver:
@@ -1917,7 +1394,6 @@ def sync_templates(ids=None, profile=None, approver=None, date=None,
             if (
                 not lock.get("_invalid")
                 and lock.get("template_sha256") == report.get("template_sha256")
-                and lock.get("suggested_sha256") == report.get("suggested_sha256")
                 and lock.get("checker_version") == software_version()
             ):
                 report["lock"] = {
@@ -1930,8 +1406,8 @@ def sync_templates(ids=None, profile=None, approver=None, date=None,
                 report.setdefault("warnings", []).append({
                     "severity": "warning", "code": "relock_needed",
                     "message": (
-                        "Template/suggested input changed; run sync with "
-                        "--approver \"<name>\" after review to update the lock."
+                        "Template changed; run sync with --approver "
+                        "\"<name>\" after review to update the lock."
                     ),
                 })
         elif report["ok"]:
@@ -1942,7 +1418,6 @@ def sync_templates(ids=None, profile=None, approver=None, date=None,
                     "--approver \"<name>\" after review."
                 ),
             })
-        report["suggested"] = suggested_path
         results.append({"id": tid, "ok": report["ok"], "report": report,
                         "issues": report["issues"]})
         if not report["ok"]:
@@ -2023,7 +1498,7 @@ def preview_template(ref, profile=None, force=False):
     tid = registry_id(path)
     profile = template_profile(path, profile)
     report = check_template_file(
-        path, profile=profile, compile_check=False, check_suggested=False,
+        path, profile=profile, compile_check=False,
         ignore_existing_lock=True,
     )
     if not report["ok"]:

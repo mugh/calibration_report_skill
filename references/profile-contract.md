@@ -23,8 +23,8 @@ profiles/<name>/
 ```
 
 Production templates are registered separately under
-`templates/<id>/template.tex` with `template.lock.json` and
-`input.suggested.txt`. `profile.lock.json` (when present) hashes the profile
+`templates/<id>/template.tex` with `template.lock.json`. `profile.lock.json`
+(when present) hashes the profile
 folder including `profiles/<name>/templates/*`; template locks are separate
 and belong to the template registry.
 
@@ -40,7 +40,7 @@ every `tests/*.json` input through `compute.py`, validates manifest
 and be owned by this profile), and runs the full template check on registry
 templates owned by that profile (tokens/markers, core + profile registry,
 compile, leftover tokens, LaTeX errors, missing glyphs, overfull boxes,
-`input.suggested.txt` guide/hash).
+and template lock state).
 
 ## Manifest `profile.json`
 
@@ -157,10 +157,10 @@ on that JSON.
 - If a new profile needs a brand-new metadata alias, section key, or table
   column name, that is a core TXT-parser change (`scripts/txt_input.py` and
   docs/tests, followed by a new core release lock), not a profile-only edit.
-- `manifest.defaults` are merged under explicit input and are also prefilled
-  in `input.suggested.txt` (for example `unit`, `quantity`, `result_mode`,
-  `correction_method`, `input_type`). `presentation.default` prefills
-  `presentation: <variant>` in the guide.
+- `manifest.defaults` are merged under explicit input (for example `unit`,
+  `quantity`, `result_mode`, `correction_method`, `input_type`).
+  `presentation.default` supplies the variant when the input omits
+  `presentation`.
 
 Template binding in `profile.json`:
 
@@ -184,10 +184,6 @@ Template binding in `profile.json`:
   `template.py new <id> --profile <name> [--variant <v>]`; production
   templates are registered under `templates/<id>/` and locked separately with
   `template.py sync`.
-- `input.suggested.txt` is a fill-in TXT guide generated from the template's
-  tokens plus the profile's defaults/tokens: required keys, scope
-  global/`[G]`/`[T]`/`[S]`, table column pattern, defaults, and `<value>`
-  placeholders. It is not parsed or computed by `template.py check`.
 - `tests/input.example.json` (or the first `tests/*.json` sample) is the
   valid sample used by `profile_check.py` and by `template.py check`/`preview`
   compile tests; it must compute `ok: true` and should exercise every
@@ -220,8 +216,8 @@ bypasses the core gate for development only.
   with `template.py new <id> --profile <name> [--variant <v>]`, validate with
   `template.py check <id>`, preview with `template.py preview <id>`, and have a
   human approve with `template.py sync <id> --approver "<human name>"`. This
-  writes `template.lock.json` (profile, variant, template/suggested hashes,
-  tokens, checker version, approver). Declare the profile default/variant
+  writes `template.lock.json` (profile, variant, template hash, tokens,
+  checker version, approver). Declare the profile default/variant
   template ids in `profile.json` under `templates`. `render.py`/`preflight.py`
   choose `--template` if given, else the input `template:` key, else the
   profile's `templates.variants[presentation]` or `templates.default` (base
@@ -254,7 +250,7 @@ used by `profile_check.py` and by `template.py check`/`preview` compile tests.
    `result_schema_version: 1`, `defaults`, `presentation`, `tokens`,
    `templates`, `hooks`). List every profile token in `tokens.scalars` /
    `tokens.row_groups`. Set `defaults` (and `presentation.default`) to the
-   values the profile owns; these also prefill `input.suggested.txt`.
+   values the profile owns.
 3. Write `hooks.py`:
    - `validate` checks required fields/standards/certificates.
    - `compute` returns the core envelope; reuse `api` helpers for correction

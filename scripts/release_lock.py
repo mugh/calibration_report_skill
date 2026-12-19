@@ -60,7 +60,7 @@ def run_checks():
     for tid in template_registry.list_registry_ids():
         path = template_registry.registry_template(tid)
         report = template_registry.check_template_file(
-            path, compile_check=True, check_suggested=True
+            path, compile_check=True
         )
         for issue in report.get("issues", []):
             if issue.get("severity") == "error":

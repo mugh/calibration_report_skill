@@ -203,7 +203,7 @@ def check(folder):
             if owner != manifest.get("name"):
                 continue
             report = template_registry.check_template_file(
-                path, profile=owner, compile_check=True, check_suggested=True
+                path, profile=owner, compile_check=True
             )
             for issue in report.get("issues", []):
                 if issue.get("severity") == "error":

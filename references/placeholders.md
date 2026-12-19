@@ -17,7 +17,7 @@ Production templates are registered and human-locked via
 registry section in `SKILL.md` and `references/txt-format.md` for the compact
 TXT input format. `template.py check` rejects unknown/malformed tokens,
 unbalanced markers, leftover tokens, compile errors, missing glyphs, and
-overfull boxes, and verifies `input.suggested.txt` and `template.lock.json`.
+overfull boxes, and verifies `template.lock.json`.
 
 ### Accreditation logo (`{{LOGO}}`)
 

@@ -42,7 +42,7 @@ Check these before running any script. Do not assume this machine's paths.
    `.tex` file; DOCX templates are rejected. Multi-section and row-block
    templates use the marker syntax in `references/placeholders.md`.
    Production templates live in the registry (`templates/<id>/template.tex`,
-   `template.lock.json`, `input.suggested.txt`) and are managed with
+   `template.lock.json`) and are managed with
    `scripts/template.py` (`list`, `show`, `new`, `check`, `preview`, `sync`);
    an unregistered, unlocked, or changed template is rejected at render time
    unless `KALIBRASI_TEMPLATE_DEV=1` or `KALIBRASI_DEV=1` (development only).
@@ -162,8 +162,7 @@ Check these before running any script. Do not assume this machine's paths.
     setpoint tolerance — the parser rejects it and asks for clarification.
 20. A production template must be registered and locked, and pass
     `template.py check` (tokens/markers, core + profile registry, compile,
-    leftover tokens, LaTeX errors, missing glyphs, overfull boxes, suggested
-    TXT). `template.py preview` output is a marked `PREVIEW / DRAFT - NOT A
+    leftover tokens, LaTeX errors, missing glyphs, overfull boxes). `template.py preview` output is a marked `PREVIEW / DRAFT - NOT A
     CERTIFICATE`; never deliver a preview as a certificate.
 
 ## Workflow
@@ -317,10 +316,8 @@ the tool manifest JSON (with `input_json` and `output_stem`) to stdout. It
 keeps the existing compute/preflight/render/calc path. `--check` only
 validates and prints the manifest without writing files. Check `profile`
 (default `general`) and use `presentation: <variant>` for profile variants.
-If the chosen template has `input.suggested.txt`, use it as the fill-in guide:
-it lists keys, scope, table column pattern, profile defaults, and `<value>`
-placeholders; replace every `<value>` with real data before running
-`txt_input.py`. If the user already supplies JSON, use it directly.
+For the compact TXT input format, follow `references/txt-format.md`.
+If the user already supplies JSON, use it directly.
 
 Use the schema in `references/input-schema.md`. Keep user values verbatim.
 Set `options.skip_blocked_points` only after the user agrees to continue
@@ -500,13 +497,12 @@ single-section `general` reports. Registry layout:
 ```text
 templates/<id>/template.tex
 templates/<id>/template.lock.json
-templates/<id>/input.suggested.txt
 ```
 
 The template header comment `% kalibrasi-template: id=<id> profile=<profile>
 variant=<variant>` records ownership fallback; the lock records the profile,
-variant, template SHA-256, suggested-input SHA-256, token list, checker
-version/`checked_by` tool, date, and human approver. Template locks are
+variant, template SHA-256, token list, checker version/`checked_by` tool,
+date, and human approver. Template locks are
 separate from `profile.lock.json` and `release.lock.json`.
 
 ```bash
@@ -524,28 +520,18 @@ python scripts/template.py sync <id> [<id>...] [--profile <profile> | --all] \
 - `new` copies a profile template from `profiles/<profile>/templates/`
   (matching `--variant` when possible), else the base template for `general`
   or a generated profile starter; `--blank` creates a minimal document;
-  `--from` copies an existing `.tex`. It writes `input.suggested.txt` and
-  never locks.
-- `input.suggested.txt` is a fill-in TXT guidance skeleton derived from the
-  template's tokens and profile defaults: keys needed by the template,
-  scope grouping (global / `[G]` / `[T]` / `[S]`), table column pattern (`sp`
-  + `inst`/`std` families), profile defaults, and `<value>` placeholders. It is
-  not computed data, not a numeric sample, and not JSON dumps; repeated
-  `inst`/`std` counts are only a pattern and are never forced by template
-  tokens. Fill real values before parsing/computing.
+  `--from` copies an existing `.tex`. It never locks.
 - `check` validates tokens and markers against the core + profile registry,
   compiles the sample data, rejects leftover tokens, LaTeX errors, missing
-  glyphs, and overfull boxes, verifies `input.suggested.txt` is current and
-  matches the lock, and reports hash/token list/checker version/approver lock
-  state. Exit code 0 = pass, 1 = fail, 2 = usage/setup error. JSON output is
+  glyphs, and overfull boxes, and reports hash/token list/checker version/
+  approver lock state. Exit code 0 = pass, 1 = fail, 2 = usage/setup error. JSON output is
   always printed.
 - `preview` renders the sample data with a visible
   `PREVIEW / DRAFT - NOT A CERTIFICATE` banner into
   `cache/preview/<id>/<template+data hash>/preview.pdf` and `preview.png`
   (plus `preview-N.png` for later pages). Cached results are reused unless
   `--force`; never deliver a preview as a certificate.
-- `sync` regenerates `input.suggested.txt` from template tokens/profile
-  defaults, runs the check, and writes `template.lock.json` only when
+- `sync` runs the check and writes `template.lock.json` only when
   `--approver "<human name>"` is supplied. Without an approver it never locks;
   it only warns when a re-lock is needed. **Never invent or reuse an approver
   name**: ask a human to approve, then run sync with their name.
@@ -716,7 +702,7 @@ before parsing); say so instead of inventing fields.
 `references/input-schema.md` has every field, the component sources, the
 arithmetic, and the error messages. `references/txt-format.md` documents the
 compact `[G]/[T]/[S]` TXT input format, aliases, tables, tolerance rules,
-provenance hints, `input.suggested.txt` guide, and legacy upgrade.
+provenance hints, and legacy upgrade.
 `references/placeholders.md` lists every template token with examples.
 `references/profile-contract.md` defines how to build or extend a profile
 (`profiles/<name>/profile.json` with defaults, token registry, `templates`

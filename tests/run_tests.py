@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline unit/integration tests for laporan-kalibrasi 0.7.2.
+"""Offline unit/integration tests for laporan-kalibrasi 0.7.3.
 
 Run from the skill root:
     python tests/run_tests.py
@@ -371,18 +371,18 @@ class TemplateRegistryTests(unittest.TestCase):
         created = tr.new_template("t-one", profile="general")
         path = created["template"]
         self.assertTrue(os.path.isfile(path))
-        self.assertTrue(os.path.isfile(created["suggested"]))
+        self.assertFalse(os.path.exists(os.path.join(
+            os.path.dirname(path), "input.suggested.txt"
+        )))
         self.assertFalse(created["locked"])
         self.assertFalse(os.path.exists(tr.registry_lock_path("t-one")))
 
-        report = tr.check_template_file(
-            path, compile_check=False, check_suggested=True
-        )
+        report = tr.check_template_file(path, compile_check=False)
         self.assertTrue(report["ok"], report["issues"])
         codes = {item.get("code") for item in report["warnings"]}
         self.assertIn("template_unlocked", codes)
 
-        # sync without approver regenerates suggested but never writes a lock.
+        # sync without approver checks but never writes a lock.
         result = tr.sync_templates(["t-one"], approver=None, compile_check=False)
         self.assertTrue(result["ok"])
         self.assertFalse(os.path.exists(tr.registry_lock_path("t-one")))
@@ -397,17 +397,16 @@ class TemplateRegistryTests(unittest.TestCase):
         with open(lock_path, encoding="utf-8") as handle:
             lock = json.load(handle)
         for field in (
-            "id", "profile", "variant", "template_sha256", "suggested_sha256",
+            "id", "profile", "variant", "template_sha256",
             "tokens", "token_count", "markers", "checker_version",
             "approved_by", "approved_at",
         ):
             self.assertIn(field, lock)
+        self.assertNotIn("suggested_sha256", lock)
         self.assertEqual(lock["approved_by"], "Test Human")
         self.assertEqual(lock["profile"], "general")
 
-        report = tr.check_template_file(
-            path, compile_check=False, check_suggested=True
-        )
+        report = tr.check_template_file(path, compile_check=False)
         self.assertTrue(report["ok"], report["issues"])
         self.assertTrue(report["locked"])
 
@@ -427,9 +426,7 @@ class TemplateRegistryTests(unittest.TestCase):
             self.assertIn("changed after it was locked", str(info))
         ok, info = tr.verify_template(path, "general")
         self.assertTrue(ok, info)
-        report = tr.check_template_file(
-            path, compile_check=False, check_suggested=True
-        )
+        report = tr.check_template_file(path, compile_check=False)
         self.assertFalse(report["ok"])
         codes = {item.get("code") for item in report["issues"]}
         self.assertIn("template_hash_mismatch", codes)
@@ -504,7 +501,7 @@ class TemplateRegistryTests(unittest.TestCase):
             src = handle.read()
         self.assertNotIn("{{", src)
         report = tr.check_template_file(
-            blank["template"], compile_check=False, check_suggested=True
+            blank["template"], compile_check=False
         )
         self.assertTrue(report["ok"], report["issues"])
 
@@ -553,44 +550,9 @@ class TemplateRegistryTests(unittest.TestCase):
             copied_time = handle.read()
         self.assertIn("id=time-copy profile=time variant=count_up", copied_time)
         self.assertIn("{{RELATIVE_ACCURACY_PCT}}", copied_time)
-        self.assertTrue(os.path.isfile(made["suggested"]))
-
-    def test_suggested_txt_is_fill_in_skeleton(self):
-        # General multi-section template guide.
-        path = self._write("skel-general", tr.generic_template("general"))
-        text = tr.suggested_txt(path, template_id="skel-general")
-        lines = text.splitlines()
-        self.assertTrue(lines[0].startswith("# TXT input guide"))
-        self.assertTrue(all(len(line) <= 90 for line in lines), max(len(l) for l in lines))
-        self.assertIn("profile: general", text)
-        self.assertIn("result_mode: deviation", text)
-        self.assertIn("[G <batch name>]", text)
-        self.assertIn("[T <tool id>]", text)
-        self.assertIn("[S <section name>]", text)
-        self.assertIn("sp inst std1 std2", text)
-        self.assertIn("<value> <value> <value> <value>", text)
-        self.assertIn("<value>", text)
-        self.assertNotIn('"nomet"', text)
-        self.assertNotIn("[{", text)
-        self.assertIn("# Optional keys", text)
-        self.assertEqual(text.count("resolution: <value>"), 1)
-
-        # Time profile guide uses structured points, not a raw table.
-        time_path = self._write("skel-time", tr.generic_template("time"))
-        time_text = tr.suggested_txt(time_path, template_id="skel-time")
-        self.assertIn("profile: time", time_text)
-        self.assertIn("unit: s", time_text)
-        self.assertIn("presentation: count_up", time_text)
-        self.assertIn("points: <value>", time_text)
-        self.assertIn("display_setpoints: <value>", time_text)
-        self.assertNotIn("sp inst std1 std2", time_text)
-
-        # Base template is single-section: table directly under [T].
-        base_text = tr.suggested_txt(tr.BASE_TEMPLATE, profile="general")
-        self.assertNotIn("[S <section name>]", base_text)
-        self.assertIn("sp inst std1 std2", base_text)
-        self.assertIn("name: <value>", base_text)
-        self.assertIn("calibration_date: <value>", base_text)
+        self.assertFalse(os.path.exists(os.path.join(
+            os.path.dirname(made["template"]), "input.suggested.txt"
+        )))
 
     def test_preview_marking_and_cache(self):
         path = self._write(
@@ -854,8 +816,7 @@ class CompileIntegrationTests(unittest.TestCase):
                 if not os.path.isfile(path):
                     self.skipTest(f"reference template missing: {path}")
                 report = tr.check_template_file(
-                    path, profile=profile, compile_check=True,
-                    check_suggested=True,
+                    path, profile=profile, compile_check=True
                 )
                 self.assertTrue(report["ok"], report["issues"])
                 self.assertEqual(report["leftover_tokens"], [])

@@ -45,7 +45,7 @@ The calculation sheet footer carries a version stamp: skill version (`VERSION`),
 - **Profile layer**: `general` is the core; other profiles add defaults, validation/computation hooks, profile-specific tokens, a token registry, templates, and optional calculation sheets via the contract in `references/profile-contract.md`.
 - **Reference `time` profile**: stopwatch/timer calibration from raw start/end times of UUT and frequency-generator + counter-timer standards, relative accuracy, with `count_up` / `timing_accuracy` presentation.
 - **Compact TXT input**: strict `[G]/[T]/[S]` blocks, alias metadata keys, whitespace tables with repeated `inst`/`std` columns, nearest-scope inheritance, per-line errors, and legacy sample upgrade (`txt_input.py`).
-- **Template registry**: profile-owned templates at `templates/<id>/template.tex` with `template.lock.json` and `input.suggested.txt`; `template.py list/show/new/check/preview/sync`; runtime gate in render/preflight; marked draft previews.
+- **Template registry**: profile-owned templates at `templates/<id>/template.tex` with `template.lock.json`; `template.py list/show/new/check/preview/sync`; runtime gate in render/preflight; marked draft previews.
 
 ## What the default `general` profile can do
 
@@ -84,7 +84,7 @@ Validate a profile with:
 python scripts/profile_check.py <name>
 ```
 
-The checker verifies the manifest, `result_schema_version`, hook functions, token registry (`tokens.scalars` / `tokens.row_groups`), manifest `templates` references, runs all test inputs in the profile folder, and runs the full template check on registry templates owned by that profile (`input.suggested.txt` is the fill-in guide, not computed data).
+The checker verifies the manifest, `result_schema_version`, hook functions, token registry (`tokens.scalars` / `tokens.row_groups`), manifest `templates` references, runs all test inputs in the profile folder, and runs the full template check on registry templates owned by that profile.
 
 ## Core release lock (general)
 
@@ -99,8 +99,8 @@ The checker verifies the manifest, `result_schema_version`, hook functions, toke
 ## Template registry
 
 Registry templates live at `templates/<id>/template.tex` with a separate
-`template.lock.json` and generated `input.suggested.txt`. Template locks are
-independent from `profile.lock.json` and `release.lock.json`.
+`template.lock.json`. Template locks are independent from `profile.lock.json`
+and `release.lock.json`.
 
 ```bash
 python scripts/template.py list [--profile <profile>]
@@ -113,10 +113,9 @@ python scripts/template.py sync <id> [--profile <profile> | --all] --approver "<
 ```
 
 - `new` copies `profiles/<profile>/templates/*.tex` (preferring the requested variant), else base for `general` or a generated starter; `--blank` makes a minimal document; `--from` copies a provided `.tex`.
-- `check` validates tokens/markers against the core + profile registry, compiles sample data, rejects leftover tokens, LaTeX errors, missing glyphs and overfull boxes, checks `input.suggested.txt` is current and matches the lock, and checks hashes/tokens/checker version/approver.
-- `input.suggested.txt` is a skeleton/guide for users: keys needed by the template's tokens, scope grouping (global/`[G]`/`[T]`/`[S]`), raw table header pattern (`sp`, `inst`, `std` families), profile defaults, and `<value>` placeholders. It is not filled numeric data or a calculation result; repeated `inst`/`std` counts are only shown as a pattern (`inst1 inst2`, `std1 std2 ...`) and are not forced by template tokens.
+- `check` validates tokens/markers against the core + profile registry, compiles sample data, rejects leftover tokens, LaTeX errors, missing glyphs and overfull boxes, and checks hashes/tokens/checker version/approver.
 - `preview` renders sample data with a visible `PREVIEW / DRAFT - NOT A CERTIFICATE` banner and caches PDF/PNG under `cache/preview/<id>/<template+data hash>/`. A preview is never a certificate.
-- `sync` regenerates `input.suggested.txt` from the template tokens/profile defaults, checks, and writes `template.lock.json` only when `--approver "<human name>"` is supplied (never invent or reuse an approver; ask a human).
+- `sync` checks the template and writes `template.lock.json` only when `--approver "<human name>"` is supplied (never invent or reuse an approver; ask a human).
 - Runtime gate: `render.py`/`preflight.py` reject unregistered, unlocked, changed, or wrong-profile templates in production. Development bypass: `KALIBRASI_TEMPLATE_DEV=1` or `KALIBRASI_DEV=1`.
 - Template selection without `--template`: input `template:` key if present, else the profile manifest `templates.variants[presentation]` or `templates.default` (for `general`, `base`). Profiles register their default/variant templates in `profile.json` under `templates` (for example `time` uses `time-count_up`); overrides must be registered and locked for the active profile.
 - Reference templates: `general-default` (`general`) and `time-count_up` (`time`, variant `count_up`).
@@ -137,7 +136,6 @@ python scripts/txt_input.py legacy.txt --upgrade > upgraded.txt
 - Metadata is `key: value` with aliases (`res`, `std`, `tol`, `tgl_kal`, `id`/`nomet`, ...). Unknown keys, duplicates in the same scope, and disallowed `[S]` keys fail with the source line.
 - Tables are whitespace-separated (decimal point `.`): header `sp` plus `inst`/`inst1..N` and `std`/`std1..N` columns (repeats allowed independently; fixed column count per section); every row must match the header count. `#` comments are ignored. Profile structured points (e.g. `time`) use `points: [...]` JSON in the same scope.
 - Structured JSON values (`std`, `components`, `points`, ...) may stay on one line or span multiple indented lines (balanced `{}`/`[]`; a tag line stops collection). JSON errors point to the `key:` line.
-- Each template has `input.suggested.txt`, a fill-in TXT guidance skeleton generated from the template's tokens: required/optional keys, key scope (global/`[G]`/`[T]`/`[S]`), table header pattern, profile defaults, and `<value>` placeholders. It is a guide, not computed data; the parser validates real filled input, not the skeleton.
 - `tol:` accepts fixed numbers, `% of setpoint`, or JSON conformity. Profile tolerance objects of the shape `{"value": 1, "unit": "s/min"}` are routed to `data["tolerance"]` for profile hooks. `% of reading` is rejected, never silently mapped.
 - Parsed input JSON carries `_txt` provenance (`keys`, `key_uses`, `tables`, `columns`) that `preflight.py` uses for TXT-specific missing-data hints (`txt_hint` and blocked `hints[]`).
 - Full format, aliases, and errors: `references/txt-format.md`.
@@ -180,8 +178,7 @@ If you need a calibration that `general` does not cover, you can ask another AI 
    validates `templates` references and the full check on owned templates.
    Test TXT input with `python scripts/txt_input.py input.txt --out-dir work/inputs`
    (structured profile points use `points: [...]`; see `references/txt-format.md`).
-5. A human reviews the formulas, tokens, template previews/suggested guide, and
-   sample output; then approves templates with
+5. A human reviews the formulas, tokens, template previews, and sample output; then approves templates with
    `python scripts/template.py sync <id> --approver "<human name>"` and locks
    the profile with
    `python scripts/profile_lock.py <name> --approver "<human name>"`.
@@ -191,7 +188,7 @@ If you need a calibration that `general` does not cover, you can ask another AI 
    `templates.default`. Do not edit locked runtime files after locking without
    re-running check and re-locking.
 
-`compute` and `calc` remain in Python; the agent only writes/maps the profile code and input data during development. Examples and profiles should document every profile token in the manifest registry, every template binding, and the TXT input shape (using core aliases/structured keys). `input.suggested.txt` is generated per template from template tokens + profile defaults as a fill-in guide (`<value>` placeholders), not computed data.
+`compute` and `calc` remain in Python; the agent only writes/maps the profile code and input data during development. Examples and profiles should document every profile token in the manifest registry, every template binding, and the TXT input shape (using core aliases/structured keys). The compact TXT input format is documented in `references/txt-format.md`.
 
 ## Requirements
 
@@ -479,11 +476,9 @@ When adding a profile, document every token in the manifest `tokens` registry, w
 │   ├── general-default/
 │   │   ├── template.tex
 │   │   ├── template.lock.json
-│   │   └── input.suggested.txt
 │   └── time-count_up/
 │       ├── template.tex
 │       ├── template.lock.json
-│       └── input.suggested.txt
 ├── tests/
 │   └── run_tests.py
 └── profiles/
