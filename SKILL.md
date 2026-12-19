@@ -11,6 +11,33 @@ supplies standard-certificate corrections and CMC. The scripts in this skill
 do the arithmetic, render the certificate PDF, and build the calculation
 sheet PDF. Never compute or round by hand.
 
+## Context loading (read only what the task needs)
+
+Do not explore the skill folder or read every file. `SKILL.md` is the operating
+manual. Open a reference only when its topic is needed. Scripts, templates,
+locks, examples, tests, and profile code are runtime assets; the scripts read
+them.
+
+| Task | Read | Do not read unless required |
+|---|---|---|
+| Normal report: collect input, compute, preflight, render, calc, QA | `SKILL.md`; `references/txt-format.md` when writing TXT; `references/input-schema.md` for field details | `templates/`, `assets/base_template.tex`, `scripts/`, `profiles/`, `tests/`, `examples/`, `docs/`, `README.md`, lock files |
+| Ask which templates exist or which is default | Run `python scripts/template.py list --profile <profile>` or `show <id>` | `templates/<id>/template.tex`, `template.lock.json` |
+| Write or edit a LaTeX template | `references/placeholders.md`; the one `.tex` being edited; `template.py show <id>` for its tokens/markers | Other templates, `scripts/render.py`, `scripts/template_registry.py` |
+| Diagnose a template check, preview, or render failure | JSON output first; open the `.tex` only when the error names a line, token, marker, or layout issue in it; `references/placeholders.md` for token details | Other templates and scripts |
+| Build or change a profile | `references/profile-contract.md`; the specific `profiles/<name>/` files | Core scripts unless core behavior changes |
+| Change skill code or tests | `tests/run_tests.py` and only the affected script or reference | Unrelated templates and profile code |
+
+- `preflight.py`, `render.py`, and `template.py check/preview/sync` already read
+  the template `.tex`; do not open it first.
+- `preflight.py` output names missing tokens and input fields. Use that output
+  to ask the user or fix the input; inspect the `.tex` only if the token or
+  layout question remains.
+- A user-supplied custom `.tex` may be read when mapping its layout or
+  answering a token question. Read only that file.
+- Never bulk-read `templates/`, `profiles/`, `scripts/`, or `references/`. Read
+  one reference at a time, and search within it when only one section is
+  needed.
+
 ## Requirements
 
 Check these before running any script. Do not assume this machine's paths.
@@ -545,7 +572,9 @@ python scripts/template.py sync <id> [<id>...] [--profile <profile> | --all] \
   or `templates.default` (for `general`, default is `base`). Override only
   with a template registered/locked for the active profile.
 - Current reference templates: `general-default` (`general`) and
-  `time-count_up` (`time`, variant `count_up`).
+  `time-count_up` (`time`, variant `count_up`). To inspect a template's tokens
+  or markers, run `python scripts/template.py show <id>` instead of opening
+  `templates/<id>/template.tex`.
 - Release order: bump `VERSION`, run tests, obtain human approval, run
   `python scripts/template.py sync <ids> --approver "<human>"` to re-lock
   templates with the new checker version, lock profiles if changed
@@ -707,7 +736,7 @@ provenance hints, and legacy upgrade.
 `references/profile-contract.md` defines how to build or extend a profile
 (`profiles/<name>/profile.json` with defaults, token registry, `templates`
 binding + optional `hooks.py`), including TXT input shape, registry template
-registration/preview/guide, and the human lock workflow, with `profiles/time`
-as the worked example. Validate a profile with
+registration/preview, and the human lock workflow, with `profiles/time` as the
+worked example. Validate a profile with
 `python scripts/profile_check.py <name>` and templates with
 `python scripts/template.py check <id>`.
