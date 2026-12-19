@@ -3,11 +3,11 @@
   "version": "0.7.3",
   "approved_by": "Mughni Yumashar",
   "approved_at": "2026-12-19",
-  "note": "Release 0.7.3: remove input.suggested.txt feature; TXT format documented in references/txt-format.md",
+  "note": "Fix {{LOGO}} placeholder: insert pre-rendered LaTeX raw instead of escaping it into literal text",
   "files": {
     "VERSION": "9c788a838dc1f6bfd80fa39757a95f94260071c35011c9a05301da1c73507657",
     "scripts/compute.py": "e2a97398dbef0c3cec3ec76683c3b4bb5402c0c0935b5bced0c30c405a96e365",
-    "scripts/render.py": "1b79028c8908cbc8cfa25279f33611efee32cc2815b200afe2c43c6bda2023a7",
+    "scripts/render.py": "3e1085f2c5f3f1f4f33bad202fdb702c33f4222553d6e5c09e080bd76e012bc2",
     "scripts/calc.py": "c60c30628a5f3c69dc0ee1f92f7ca31ab9447290130d5936529d8f6df7bc0402",
     "scripts/preflight.py": "f73fc15834c2be70ba7b1a4724b66da5400fa179237bbec1b54b6b9381aff405",
     "scripts/txt_input.py": "d5b3ce4fbe0a96ead7adfbe7e29dde991f68ed0bbde388d9d197378dac495a88",

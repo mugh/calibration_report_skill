@@ -663,10 +663,16 @@ def trim_latex_rows(text, limits, group_limits=None):
     return "".join(kept)
 
 
-def fill_tokens(text, values):
+def fill_tokens(text, values, raw_tokens=()):
+    raw = set(raw_tokens or ())
+
     def replace(match):
         token = match.group(1)
         if token in values:
+            if token in raw:
+                # Pre-rendered LaTeX fragment (for example {{LOGO}}), inserted
+                # as-is instead of being escaped into literal text.
+                return str(values[token])
             return escape_latex(values[token])
         return match.group(0)
 
@@ -859,13 +865,16 @@ def render_document(template_path, values, limits, group_limits, section_count,
     text, logo_info, logo_latex, extra_assets = prepare_logo(
         text, template_path, result, data
     )
-    for token in set(TOKEN_RE.findall(text)):
-        if token == "LOGO" or re.fullmatch(r"S\d+_LOGO", token):
-            values[token] = logo_latex
+    logo_tokens = {
+        token for token in TOKEN_RE.findall(text)
+        if token == "LOGO" or re.fullmatch(r"S\d+_LOGO", token)
+    }
+    for token in logo_tokens:
+        values[token] = logo_latex
     text = expand_rows_tex(text, limits, group_limits)
     text = trim_latex_rows(text, limits, group_limits)
     template_tokens = set(TOKEN_RE.findall(text))
-    filled = fill_tokens(text, values)
+    filled = fill_tokens(text, values, raw_tokens=logo_tokens)
     leftover = sorted(set(TOKEN_RE.findall(filled)))
     filled = escape_leftover_tokens(filled)
     latex_info = compile_latex(
