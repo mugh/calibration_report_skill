@@ -128,7 +128,9 @@ input field. Common examples:
 | `std` | `std`, `standar`, `standard`, `standard_used`, `standards_used`, `standards` |
 | `env_alat` | `env_alat`, `env_device`, `env_std`, `environment_standard` |
 | `components` | `components`, `komponen`, `uncertainty_components` |
-| `cmc`, `conformity`, `tol`, `tolerance` | `cmc`, `conformity`, `tol`/`toleransi`/`tolerance` |
+| `cmc` | `cmc` |
+| `conformity` | `conformity` (JSON object, passed through as-is) |
+| `tol` | `tol`, `toleransi`, `tolerance` (fixed number, `% of setpoint`, JSON conformity, or profile tolerance object) |
 | `conversion` | `conversion`, `konversi` |
 | `lab`, `options`, `label`, `points`, `display_setpoints` | same names |
 | `uut` | `uut` (JSON object; scalar `uut.*` keys override it) |
@@ -138,7 +140,10 @@ Notes:
 - `uut` may be a single JSON object key; scalar keys such as `nama`, `merek`,
   and `id` override it field by field.
 - `prosedur:` / `doc_no:` map to `lab.procedure` / `lab.doc_no`; `lab:` JSON
-  is also accepted as a whole object.
+  is also accepted as a whole object. The parser does not add revisions: when
+  the user supplies a document code for `ref:` or `prosedur:` without a
+  revision, the agent resolves `list_ik.revisi` and writes the resolved text
+  into the input (for example `IK-T002` -> `IK-T002 Rev 3`) before parsing.
 - Environment readings are space/comma-separated number lists, e.g.
   `suhu: 23.1 23.2 23.1`; optional `suhu_unit`, `suhu_res`, `suhu_cert_u`,
   `suhu_cert_k` (and `rh_*` equivalents) build the environment block.
@@ -148,9 +153,10 @@ Notes:
   `resolusi`, `cert_U`, `cert_k`, `drift`, `traceability`). JSON objects get
   `role` defaulted to `standard` / `environment`.
 - Structured keys are valid JSON: `std`, `env_alat`, `components`, `cmc`,
-  `conversion`, `lab`, `options`, `points`, `display_setpoints`, `uut`, and
-  `tol` when JSON. A JSON value may stay on one line or span multiple
-  indented lines: write `key:` (or `key: [`) and continue with the JSON body;
+  `conversion`, `lab`, `options`, `points`, `display_setpoints`, `uut`,
+  `conformity`, and `tol` when JSON. A JSON value may stay on one line or span
+  multiple indented lines: write `key:` (or `key: [`) and continue with the
+  JSON body;
   the parser joins lines until `{}`/`[]` balance. A tag line (`[T]`, `[S]`,
   `[G]`) stops collection. Blank/comment lines inside the JSON body are
   ignored. JSON errors report the line of the `key:` line. Example:
@@ -180,15 +186,23 @@ Notes:
 
 ## Tolerance (`tol:`)
 
-- Fixed tolerance: `tol: 1.0` (optionally `1.0 deg C`; the number is used).
-  Stored as `conformity = {"enabled": true, "mode": "simple", "tolerance": 1.0}`.
+- Fixed tolerance: `tol: 1.0` (optionally followed by one unit token such as
+  `1.0 °C` or `1.0 deg`; the number is used). Stored as
+  `conformity = {"enabled": true, "mode": "simple", "tolerance": 1.0}`.
 - Percent of setpoint: `tol: 5% of setpoint` (also `5% sp`). Stored as
-  `tolerance_percent: 5, tolerance_basis: "setpoint"`.
+  `conformity = {"enabled": true, "mode": "simple",
+  "tolerance_percent": 5, "tolerance_basis": "setpoint"}`.
 - `% of reading` / `% rdg` is **rejected** on purpose: the engine does not
   support that basis. Never silently map it to a fixed number or setpoint.
-  Use JSON conformity only if the engine supports the exact rule.
-- JSON conformity: `tol: {"mode": "guard_band", "tolerance": 1.0, "guard_band": 0.2}`.
+- JSON conformity: `tol: {"mode": "guardband", "tolerance": 1.0, "guard": 0.2}`.
   The parser adds `enabled: true` and default `mode: "simple"` when missing.
+  Valid modes are `simple` and `guardband`; guard band requires numeric
+  `guard`. Field names must match exactly (do not write `guard_band`). JSON
+  percent of setpoint also works:
+  `tol: {"tolerance_percent": 5, "tolerance_basis": "setpoint"}`.
+- The `conformity:` key is passed through as a JSON object without adding
+  `enabled` or `mode`; use `tol:` for shorthand or supply the full object with
+  `conformity:`.
 - Profile tolerance object: `tol: {"value": 1, "unit": "s/min"}` (only the
   keys `value` and optional `unit`, with numeric `value`) is routed intact to
   `data["tolerance"]` / `section["tolerance"]` for profile hooks such as the

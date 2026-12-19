@@ -20,7 +20,8 @@ compute/render ignore it. JSON input remains fully supported without `_txt`.
 | `components` | array | User-supplied uncertainty components. |
 | `cmc` | array | CMC ranges for the IK, in the UUT unit. Optional. Not applied when `conversion` is active. |
 | `environment` | object | `temperature` and/or `humidity`. Optional. |
-| `conformity` | object | Optional. Fixed tolerance or percent of setpoint. |
+| `conformity` | object | Optional. Simple acceptance or guard band; fixed tolerance or percent of setpoint. See `conformity`. |
+| `tolerance` | object | Profile-hook tolerance route (for example `time` uses `{"value": 1, "unit": "s/min"}` from TXT `tol:`). Not the general conformity block; see `references/profile-contract.md`. |
 | `cert_no` | string | Report certificate number for this certificate. Supplied by the user; never derived from the instrument or a standard. `lab.cert_no` is accepted as a fallback. |
 | `additional_reference` | string or array | Free-text additional reference printed in the report only (`{{ADDITIONAL_REFERENCE}}`). Not looked up, validated, or used in any calculation. `uut.additional_reference` is accepted as a fallback. |
 | `result_mode` | string | `deviation` or `correction`. Default `deviation`. |
@@ -34,7 +35,7 @@ compute/render ignore it. JSON input remains fully supported without `_txt`.
 | `footnote` | string | Extra note for page 1. A scope footnote is appended automatically when the logo is shown and some points are out of scope. |
 | `logo_file` | string | Optional. Accreditation logo asset file name under `assets/` (or absolute path); default `logo_iso17025.png` -> `assets/logo_iso17025.png`. `lab.logo_file` is also accepted. Templates place the logo with the `{{LOGO}}` placeholder; not a LaTeX file rewrite. |
 | `logo_width` | string | Optional. LaTeX width for `{{LOGO}}`, default `4.2cm` (for example `3cm`). |
-| `lab` | object | `procedure`, `doc_no`, `accreditation`, `cert_no`. |
+| `lab` | object | `procedure` (reference procedure; resolved with `list_ik.revisi`, e.g. `IK-T002 Rev 3`), `doc_no`, `accreditation`, `cert_no`. |
 | `options` | object | `skip_blocked_points` (bool). |
 
 ### conversion
@@ -98,7 +99,8 @@ Multi-function or multi-range report: put one object per group in `sections`.
 
 Section fields: `id`, `label`, `quantity`, `unit`, `std_unit`, `conversion`,
 `correction_method`, `result_mode`, `input_type`, `resolusi`, `range`, `points`,
-`components`, `cmc`, `conformity`, `standards`, `footnote`.
+`components`, `cmc`, `conformity`, `tolerance` (profile-hook route, not general
+conformity), `standards`, `footnote`.
 
 - A missing section field inherits the top-level value. An explicit `null` or
   `[]` wins, so a section can turn off a shared conversion or component list.
@@ -125,6 +127,12 @@ Section fields: `id`, `label`, `quantity`, `unit`, `std_unit`, `conversion`,
 `approver`, `lokasi`, `no_cer` (the instrument's own existing certificate,
 optional; `no_cert` is accepted as an alias). The report's certificate number
 is top-level `cert_no`, not `uut.no_cer`.
+
+`referensi` (TXT `ref:` / `referensi:`) and `lab.procedure` (TXT `prosedur:` /
+`procedure:`) are document references. If the user supplies only the document
+code (for example `IK-T002`), the agent looks up `list_ik.revisi` and writes
+the resolved text (for example `IK-T002 Rev 3`) into the input before
+compute/render. `additional_reference` is never looked up.
 
 `resolusi` must be a positive number in the UUT unit. A percentage such as
 `"2%"` is an anomaly, not a resolution: it blocks the compute and asks for the
@@ -195,7 +203,11 @@ Any other name or an invalid formula is a blocker. Ask the user; do not guess.
   needs at least two standard readings. Map a template's repeatability row to
   the side that has repeats. If both sides have repeats and the template is
   ambiguous, ask which side to use.
-- Optional `tolerance` overrides the conformity tolerance for that point.
+- Optional numeric `tolerance` overrides the conformity tolerance for that
+  point (fixed tolerance, or the setpoint-derived percent value). Conformity
+  still requires a section/top-level `conformity.tolerance` or
+  `conformity.tolerance_percent` when enabled; a point override alone does not
+  satisfy that check.
 
 ## components
 
@@ -283,10 +295,17 @@ explicitly asks for a different model.
 
 ## conformity
 
-Fixed tolerance:
+Fixed tolerance, simple acceptance:
 
 ```json
 {"enabled": true, "mode": "simple", "tolerance": 1.0,
+ "rule_text": "..."}
+```
+
+Fixed tolerance, guard band:
+
+```json
+{"enabled": true, "mode": "guardband", "tolerance": 1.0,
  "guard": 0.43, "rule_text": "..."}
 ```
 
@@ -297,15 +316,19 @@ Percent of setpoint, per point:
  "tolerance_basis": "setpoint", "rule_text": "..."}
 ```
 
+- `enabled`: boolean. `enabled=false`: no PASS/FAIL anywhere.
 - Provide either `tolerance` or `tolerance_percent`, not both.
 - `tolerance_percent` applies to each point's setpoint: 5% gives 0 at setpoint
-  0, ±12.5 at 250, ±25 at 500. Only `tolerance_basis: "setpoint"` is
-  supported.
-- `enabled=false`: no PASS/FAIL anywhere.
+  0, ±12.5 at 250, ±25 at 500. It must not be negative. Only
+  `tolerance_basis: "setpoint"` is supported.
+- `mode`: `simple` (default) or `guardband`. Spelling is exact: `guardband`,
+  one word; the guard field is `guard`, not `guard_band`.
 - `simple`: `|result| <= tolerance` is PASS.
-- `guardband`: `w = guard` (numeric, required); PASS if
-  `|result| <= tolerance - w`, FAIL if `|result| > tolerance + w`, else
+- `guardband`: `w = guard` (numeric, required; ignored in `simple` mode); PASS
+  if `|result| <= tolerance - w`, FAIL if `|result| > tolerance + w`, else
   INDETERMINATE. A free-text rule is printed but never executed.
+- `% of reading` / `% rdg` tolerance is not supported; never map it to a fixed
+  number or setpoint tolerance. Ask the user for clarification.
 - Overall: any FAIL = FAIL; else any INDETERMINATE = INDETERMINATE; else all
   PASS = PASS.
 - `rule_text` is printed as-is. Arbitrary logic is not executed.
@@ -505,6 +528,10 @@ true.
 - `<component>: standard drift formula '<formula>' cannot be evaluated: <reason>; ask the user for a numeric drift or confirm the formula values`
 - `Conformity enabled but tolerance or tolerance_percent is missing.`
 - `Provide either conformity.tolerance or conformity.tolerance_percent, not both.`
+- `conformity.mode must be 'simple' or 'guardband'.`
+- `Guard band mode requires a numeric conformity.guard.`
+- `conformity.tolerance_percent must not be negative.`
+- `conformity.tolerance_percent supports only tolerance_basis 'setpoint'.`
 - `No uncertainty components supplied.`
 - `Repeatability needs at least 2 UUT readings at setpoint <sp>.`
 - `<component>: repeatability needs at least 2 standard readings at setpoint <sp>.`

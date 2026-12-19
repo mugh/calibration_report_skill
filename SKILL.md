@@ -21,7 +21,7 @@ them.
 | Task | Read | Do not read unless required |
 |---|---|---|
 | Normal report: collect input, compute, preflight, render, calc, QA | `SKILL.md`; `references/txt-format.md` when writing TXT; `references/input-schema.md` for field details | `templates/`, `assets/base_template.tex`, `scripts/`, `profiles/`, `tests/`, `examples/`, `docs/`, `README.md`, lock files |
-| Ask which templates exist or which is default | Run `python scripts/template.py list --profile <profile>` or `show <id>` | `templates/<id>/template.tex`, `template.lock.json` |
+| Check available templates or match a user-named template | Run `python scripts/template.py list` (all profiles) or `list --profile <profile>`; `show <id>` for tokens/markers | `templates/<id>/template.tex`, `template.lock.json` |
 | Write or edit a LaTeX template | `references/placeholders.md`; the one `.tex` being edited; `template.py show <id>` for its tokens/markers | Other templates, `scripts/render.py`, `scripts/template_registry.py` |
 | Diagnose a template check, preview, or render failure | JSON output first; open the `.tex` only when the error names a line, token, marker, or layout issue in it; `references/placeholders.md` for token details | Other templates and scripts |
 | Build or change a profile | `references/profile-contract.md`; the specific `profiles/<name>/` files | Core scripts unless core behavior changes |
@@ -109,10 +109,11 @@ Check these before running any script. Do not assume this machine's paths.
    the calibration `u_c`.
 7. Conformity is optional. Ask first. Without it, the report must not contain
    PASS/FAIL. With simple acceptance, PASS if `|result| <= tolerance`. With a
-   guard band, PASS if `|result| <= tolerance - w`, FAIL if
-   `|result| > tolerance + w`, otherwise INDETERMINATE. `w` must be a numeric
-   guard the user supplies; a free-text rule is printed, never executed. All
-   points must PASS for an overall PASS.
+   guard band (`mode: "guardband"`), PASS if `|result| <= tolerance - w`, FAIL
+   if `|result| > tolerance + w`, otherwise INDETERMINATE. `w` must be numeric
+   `guard` supplied by the user; a free-text `rule_text` is printed, never
+   executed. All points must PASS for an overall PASS. `% of reading` is
+   unsupported; ask the user for clarification.
 8. Follow the user's template. Fill only the placeholders that exist in it.
    No field is mandatory. A custom template must be a complete LaTeX `.tex`
    document; DOCX, PDF, or image templates are rejected, so ask for a `.tex`
@@ -191,6 +192,15 @@ Check these before running any script. Do not assume this machine's paths.
     `template.py check` (tokens/markers, core + profile registry, compile,
     leftover tokens, LaTeX errors, missing glyphs, overfull boxes). `template.py preview` output is a marked `PREVIEW / DRAFT - NOT A
     CERTIFICATE`; never deliver a preview as a certificate.
+21. Reference and procedure document codes are resolved to their current
+    revision when possible. When the user gives a code such as `IK-T002`
+    (`uut.referensi`/`ref:`, or `lab.procedure`/`prosedur:`) without a
+    revision, query `list_ik` in step 2 for `no_ik` and `revisi`, then write
+    `IK-T002 Rev 3` into the input so every report and calculation output
+    shows it. Append only for one unambiguous row with a non-empty `revisi`.
+    Keep a user-supplied revision verbatim; if it differs from the database,
+    tell the user instead of silently changing it. If the lookup fails or is
+    ambiguous, keep the code as given and never invent a revision.
 
 ## Workflow
 
@@ -241,12 +251,18 @@ Ask for, or extract from the user's message:
   multiple readings and the template does not say which one).
 - Environment readings: temperature and humidity, with the thermohygro
   resolution and certificate U/k. Skip when not measured.
-- Conformity: enabled? simple or guard band? fixed tolerance or
-  `tolerance_percent` of setpoint? numeric guard? rule text?
+- Conformity: `enabled`? `mode` (`simple` or `guardband`)? fixed `tolerance`
+  or `tolerance_percent` with `tolerance_basis: "setpoint"`? numeric `guard`
+  for guardband? `rule_text`? `% of reading` is unsupported.
 - Result mode: `deviation` or `correction`, taken from the report example.
   No example: use the base template and `deviation`.
-- Template: base, or a LaTeX `.tex` path. DOCX templates are rejected. No
-  example: base.
+- Template: base, a registered template id from `template.py list`, or a
+  LaTeX `.tex` path. DOCX templates are rejected. Before matching any template
+  the user names, run `python scripts/template.py list` to see all available
+  templates and their `id`, `profile`, and `variant`. Match the user's query
+  against that list; only use an id that appears there. If the query is
+  ambiguous or matches nothing, show the list and ask. Never match from
+  hardcoded names in this file. No example: base.
 - Anomalies: if a value looks wrong (for example resolution `2%`), ask the
   user and wait. Do not guess or silently drop it.
 
@@ -315,6 +331,15 @@ Notes:
   `IK-T006 (TC Type J)`), not every row returned by `like 'IK-T006%'`. Ignore
   `IK-T006 (Other)` with `uncer = 0` unless the lab confirms it applies. On an
   overlapping boundary, use the higher CMC.
+- Reference/procedure revision: for a document code supplied as
+  `uut.referensi` (`ref:`/`referensi:`) or `lab.procedure`
+  (`prosedur:`/`procedure:`) without a revision, look up `list_ik` by `no_ik`
+  (base code, ignoring any suffix such as `(TC Type J)`) and read `revisi`.
+  Write the resolved text back into the input before compute/render; for
+  example `IK-T002` with `revisi = 3` becomes `IK-T002 Rev 3`. Require a
+  single unambiguous row; if the user already supplied a revision, keep it
+  and report any mismatch instead of overwriting it. If not found or the
+  database is unavailable, leave the text unchanged; never invent a revision.
 
 ### 3. Gate the standards
 
@@ -347,6 +372,10 @@ For the compact TXT input format, follow `references/txt-format.md`.
 If the user already supplies JSON, use it directly.
 
 Use the schema in `references/input-schema.md`. Keep user values verbatim.
+Resolve reference/procedure document codes with `list_ik.revisi` before
+writing the input (rule 21): `IK-T002` becomes `IK-T002 Rev 3`. Keep the
+user's text unchanged when no unambiguous revision is found or the user
+already supplied one.
 Set `options.skip_blocked_points` only after the user agrees to continue
 without a blocked point.
 
@@ -520,8 +549,10 @@ genuinely needed; screenshots cost vision tokens.
 ## Template registry
 
 Production certificate templates are managed by `scripts/template.py`. The
-built-in `assets/base_template.tex` remains available as `base` for
-single-section `general` reports. Registry layout:
+built-in `assets/base_template.tex` is still used at runtime as `base`: it is
+the default template for single-section `general` reports and is protected by
+`release.lock.json`. Do not remove it when registry templates live under
+`templates/`. Registry layout:
 
 ```text
 templates/<id>/template.tex
@@ -573,9 +604,11 @@ python scripts/template.py sync <id> [<id>...] [--profile <profile> | --all] \
   key if set, else the profile manifest `templates.variants[presentation]`
   or `templates.default` (for `general`, default is `base`). Override only
   with a template registered/locked for the active profile.
-- Current reference templates: `general-default` (`general`) and
-  `time-count_up` (`time`, variant `count_up`). To inspect a template's tokens
-  or markers, run `python scripts/template.py show <id>` instead of opening
+- Template names change as templates are added or locked. Run
+  `python scripts/template.py list` to get the current set (`id`, `profile`,
+  `variant`, lock status) and match the user's request against that output
+  instead of a remembered list. To inspect a template's tokens or markers, run
+  `python scripts/template.py show <id>` instead of opening
   `templates/<id>/template.tex`.
 - Release order: bump `VERSION`, run tests, obtain human approval, run
   `python scripts/template.py sync <ids> --approver "<human>"` to re-lock
@@ -623,8 +656,10 @@ Full example: `references/input-schema.md`. Minimum shape:
 ```
 
 Add `"conversion": {"from": "mA", "to": "V", "factor": 500}` when the
-standard unit differs from the UUT unit. For per-point tolerance, replace
-`tolerance` with `"tolerance_percent": 5, "tolerance_basis": "setpoint"`.
+standard unit differs from the UUT unit. For tolerance as a percentage of each
+setpoint, replace `tolerance` with `"tolerance_percent": 5,
+"tolerance_basis": "setpoint"`. Guard band uses `"mode": "guardband"` with a
+numeric `"guard"`; `% of reading` is unsupported.
 Readings, corrected standard, deviation/correction, uncertainty, and tolerance
 use the UUT unit in the report; result JSON keeps raw standard-unit values
 under `*_raw`. With conversion, omit `cmc`: CMC does not apply.

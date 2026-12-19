@@ -153,7 +153,8 @@ on that JSON.
   may stay on one line or span multiple indented lines. The `time` profile is
   the worked example: `points:` carries start/end objects, `display_setpoints`
   drives its `SEC_`/`MIN_`/`HOUR_` row groups, and
-  `tol: {"value": 1, "unit": "s/min"}` is routed to `data["tolerance"]`.
+  `tol: {"value": 1, "unit": "s/min"}` is routed to `data["tolerance"]`
+  (profile-hook tolerance object, not the general `conformity` block).
 - If a new profile needs a brand-new metadata alias, section key, or table
   column name, that is a core TXT-parser change (`scripts/txt_input.py` and
   docs/tests, followed by a new core release lock), not a profile-only edit.
