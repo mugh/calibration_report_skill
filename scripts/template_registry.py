@@ -1548,7 +1548,9 @@ def preview_template(ref, profile=None, force=False):
         }
     os.makedirs(folder, exist_ok=True)
     marked = _preview_marked_source(source)
-    temp_path = os.path.join(os.path.dirname(path), f".preview_{os.getpid()}_{key}.tex")
+    # No leading dot: TeX Live's default openout_any=p refuses to write the
+    # .aux file for dot-files, so a ".preview_*.tex" name fails under XeLaTeX.
+    temp_path = os.path.join(os.path.dirname(path), f"preview_tmp_{os.getpid()}_{key}.tex")
     with open(temp_path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(marked)
     tmp_pdf = os.path.join(folder, "render.pdf")

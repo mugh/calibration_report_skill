@@ -13,7 +13,7 @@
     "unit": "s",
     "result_mode": "deviation",
     "correction_method": "nearest",
-    "input_type": "Stopwatch / Timer"
+    "input_type": "-"
   },
   "standards": {
     "frequency_generator": {"required": true, "unit": "Hz"},
