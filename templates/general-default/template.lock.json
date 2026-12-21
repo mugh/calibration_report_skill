@@ -65,10 +65,10 @@
     "uses_section_tokens": false,
     "needs_multi_section": false
   },
-  "checker_version": "0.7.4",
-  "checked_by": "template.py 0.7.4",
-  "checked_at": "2026-12-19",
+  "checker_version": "0.8.0",
+  "checked_by": "template.py 0.8.0",
+  "checked_at": "2026-12-21",
   "approved_by": "Mughni Yumashar",
-  "approved_at": "2026-12-19",
-  "note": "Release 0.7.4: accept explicit - and N/A in preflight; remove Temperature default for BESARAN"
+  "approved_at": "2026-12-21",
+  "note": ""
 }

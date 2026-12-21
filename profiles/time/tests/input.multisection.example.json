@@ -1,0 +1,150 @@
+{
+  "profile": "time",
+  "uut": {
+    "nomet": "SW-1",
+    "nama": "Stopwatch Digital",
+    "merek": "Extech",
+    "tipe": "365535",
+    "sn": "A123456",
+    "range": "0 - 24 h",
+    "resolusi": 0.01,
+    "tanggal_kalibrasi": "2026-12-16",
+    "teknisi": "Technician",
+    "approver": "Approver"
+  },
+  "standards": [
+    {
+      "nomet": "CT-01",
+      "nama": "Counter Timer",
+      "role": "standard",
+      "function": "counter_timer",
+      "unit": "Hz",
+      "resolusi": 0.0001,
+      "cert_U": 0.001,
+      "cert_k": 2,
+      "due": "2027-01-01",
+      "allowed": "Y",
+      "traceable": "KAN",
+      "corrections": [
+        {
+          "setpoint": 100,
+          "koreksi": 0.0025
+        }
+      ]
+    },
+    {
+      "nomet": "FG-01",
+      "nama": "Frequency Generator",
+      "role": "standard",
+      "function": "frequency_generator",
+      "unit": "Hz",
+      "resolusi": 0.0001,
+      "cert_U": 0.0001,
+      "cert_k": 2,
+      "due": "2027-01-01",
+      "allowed": "Y",
+      "traceable": "KAN",
+      "corrections": [
+        {
+          "setpoint": 100,
+          "koreksi": 0.0001
+        }
+      ]
+    }
+  ],
+  "display_setpoints": {
+    "second": [
+      1,
+      30,
+      60
+    ],
+    "minute": [
+      10,
+      30,
+      60
+    ],
+    "hour": [
+      1,
+      3
+    ]
+  },
+  "presentation": "count_up",
+  "components": [
+    {
+      "name": "Resolution UUT",
+      "source": "uut_resolution",
+      "type": "B",
+      "distribution": "rectangular"
+    },
+    {
+      "name": "Counter timer certificate",
+      "source": "std_cert",
+      "nomet": "CT-01",
+      "type": "B",
+      "distribution": "normal",
+      "c": -0.0001
+    },
+    {
+      "name": "Frequency generator certificate",
+      "source": "std_cert",
+      "nomet": "FG-01",
+      "type": "B",
+      "distribution": "normal",
+      "c": -0.0001
+    },
+    {
+      "name": "Hand reaction (camera method)",
+      "source": "fixed",
+      "value": 0,
+      "type": "B",
+      "distribution": "rectangular"
+    }
+  ],
+  "lab": {
+    "procedure": "IK-E016 Rev 2"
+  },
+  "tolerance": {
+    "value": 1,
+    "unit": "s/min"
+  },
+  "sections": [
+    {
+      "id": "count-up",
+      "label": "count_up",
+      "presentation": "count_up",
+      "points": [
+        {
+          "setpoint": 10800,
+          "frequency": 100,
+          "uut": {
+            "start": 0.0,
+            "end": 11100.0
+          },
+          "std": {
+            "start": 0.0,
+            "end": 10800.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "count-down",
+      "label": "count_down",
+      "presentation": "count_down",
+      "points": [
+        {
+          "setpoint": 10800,
+          "frequency": 100,
+          "uut": {
+            "start": 11100.0,
+            "end": 0.0
+          },
+          "std": {
+            "start": 0.0,
+            "end": 10800.0
+          }
+        }
+      ]
+    }
+  ]
+}

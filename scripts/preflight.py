@@ -147,7 +147,10 @@ def build_values_for_template(data, result, section=None, tokens=()):
                 section_view(common, sec), section_results[index - 1], 1
             ))
             limits["S1_"] = len(section_results[index - 1].get("points", []))
-        group_limits = result.get("profile_row_groups") or {}
+        group_limits = dict(result.get("profile_row_groups") or {})
+        if any(re.match(r"S1_", token) for token in tokens):
+            for key, value in list(group_limits.items()):
+                group_limits["S1_" + key] = value
         return values, limits, group_limits, False
 
     if len(sections) > 1:
@@ -193,14 +196,20 @@ def build_values_for_template(data, result, section=None, tokens=()):
             f"S{index}_": len(sec_result.get("points", []))
             for index, sec_result in enumerate(section_results, start=1)
         }
-        group_limits = result.get("profile_row_groups") or {}
+        group_limits = dict(result.get("profile_row_groups") or {})
+        for index, sec_result in enumerate(section_results, start=1):
+            for key, value in (sec_result.get("profile_row_groups") or {}).items():
+                group_limits[f"S{index}_{key}"] = value
         return values, limits, group_limits, True
     values = render.build_values(data, result)
     limits = {"": len(result.get("points", []))}
+    group_limits = dict(result.get("profile_row_groups") or {})
     if any(re.match(r"S1_", token) for token in tokens):
         values.update(render.build_section_values(data, result, 1))
         limits["S1_"] = len(result.get("points", []))
-    return values, limits, result.get("profile_row_groups") or {}, False
+        for key, value in list(group_limits.items()):
+            group_limits["S1_" + key] = value
+    return values, limits, group_limits, False
 
 
 def token_trimmed(token, limits, group_limits):

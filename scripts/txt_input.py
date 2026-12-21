@@ -34,6 +34,10 @@ import re
 import sys
 
 MAX_RAW_SLOTS = 10
+PROFILES_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "profiles"
+)
+_PROFILE_TXT_CACHE = {}
 NUMBER_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
 TAG_RE = re.compile(
     r"^\[\s*(group|g|tool|t|section|s)(?:\s+(.*?))?\s*\]$", re.I
@@ -192,6 +196,7 @@ SECTION_CANONICALS = {
     "id", "unit", "quantity", "input_type", "res", "range", "result_mode",
     "correction_method", "conversion", "components", "cmc", "conformity",
     "tol", "label", "footnote", "std", "env_alat", "points",
+    "presentation",
 }
 SECTION_FIELD_TARGETS = {
     "id": "id",
@@ -207,6 +212,7 @@ SECTION_FIELD_TARGETS = {
     "cmc": "cmc",
     "footnote": "footnote",
     "points": "points",
+    "presentation": "presentation",
 }
 STRUCTURED_KEYS = {
     "components": "list", "cmc": "list",
@@ -222,11 +228,130 @@ class Scope:
         self.label = label
         self.line = line
         self.keys = {}
+        self.profile_keys = {}
         self.table = None
 
 
 def _normalize_key(raw):
     return re.sub(r"[^a-z0-9]+", "_", raw.strip().lower()).strip("_")
+
+
+def _load_profile_txt_spec(profile_name):
+    """Return profile-declared TXT keys/table spec, or an empty spec."""
+    name = str(profile_name or "general")
+    if name in _PROFILE_TXT_CACHE:
+        return _PROFILE_TXT_CACHE[name]
+    spec = {"keys": {}, "table": None}
+    if name != "general" and re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+        manifest_path = os.path.join(PROFILES_DIR, name, "profile.json")
+        try:
+            with open(manifest_path, encoding="utf-8-sig") as handle:
+                manifest = json.load(handle)
+        except (OSError, ValueError):
+            manifest = None
+        if isinstance(manifest, dict):
+            raw = manifest.get("txt_input")
+            if isinstance(raw, dict):
+                raw_keys = raw.get("keys")
+                if isinstance(raw_keys, dict):
+                    for canonical, decl in raw_keys.items():
+                        if isinstance(decl, str):
+                            decl = {"type": decl}
+                        if not isinstance(decl, dict):
+                            continue
+                        typ = str(decl.get("type") or "text")
+                        aliases = [canonical]
+                        if isinstance(decl.get("aliases"), list):
+                            aliases.extend(str(a) for a in decl["aliases"])
+                        for alias in aliases:
+                            spec["keys"][_normalize_key(alias)] = (
+                                _normalize_key(canonical),
+                                typ,
+                            )
+                table = raw.get("table")
+                if isinstance(table, dict) and table.get("label_column"):
+                    spec["table"] = {
+                        "label_column": _normalize_key(table["label_column"])
+                    }
+    _PROFILE_TXT_CACHE[name] = spec
+    return spec
+
+
+def _effective_profile(file_scope, current_group, current_tool, current_scope):
+    scopes = [
+        file_scope,
+        current_group,
+        current_tool["scope"] if current_tool else None,
+        current_scope,
+    ]
+    name = "general"
+    for scope in scopes:
+        if scope is not None and "profile" in scope.keys:
+            value = scope.keys["profile"].get("value")
+            if value:
+                name = value
+    return name
+
+
+def _parse_profile_value(typ, text, key_label, line, source=None):
+    if typ == "text":
+        return text
+    if typ == "number":
+        return _number(text, f"profile key {key_label!r}", line, source)
+    if typ == "number_list":
+        return _number_list(text, f"profile key {key_label!r}", line, source)
+    raise TxtInputError(
+        line,
+        f"profile key {key_label!r} has unsupported TXT type {typ!r}",
+        source,
+    )
+
+
+def _parse_profile_table_header(line_text, line, label_column, source=None):
+    tokens = line_text.split()
+    if any("," in token for token in tokens):
+        raise TxtInputError(
+            line, "profile tables are whitespace-separated, not comma", source
+        )
+    columns = [token.lower() for token in tokens[1:]]
+    if not columns:
+        raise TxtInputError(line, "profile table needs at least one data column", source)
+    for token in columns:
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", token):
+            raise TxtInputError(
+                line, f"invalid profile table column {token!r}", source
+            )
+    if len(set(columns)) != len(columns):
+        raise TxtInputError(line, "duplicate profile table column", source)
+    return {
+        "kind": "profile",
+        "label_column": label_column,
+        "header": [label_column] + columns,
+        "columns": columns,
+        "line": line,
+        "rows": [],
+    }
+
+
+def _parse_profile_table_row(line_text, table, line, source=None):
+    tokens = line_text.split()
+    if len(tokens) != len(table["header"]):
+        raise TxtInputError(
+            line,
+            f"row has {len(tokens)} fields, header has {len(table['header'])}; "
+            "use whitespace between values and no commas",
+            source,
+        )
+    if any("," in token for token in tokens):
+        raise TxtInputError(
+            line,
+            "value contains a comma; tables are whitespace-separated",
+            source,
+        )
+    row = {table["label_column"]: tokens[0].lower()}
+    for column, token in zip(table["columns"], tokens[1:]):
+        row[column] = token
+    table["rows"].append((line, row))
 
 
 def _strip_inline_comment(line):
@@ -899,12 +1024,63 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
         if current_scope is None:
             current_scope = file_scope
 
+        # A profile table row can contain clock text like '1:01:23.1';
+        # META_RE may mistake the left part for a key. Once the table has
+        # started, every non-tag line belongs to the table.
+        if (
+            meta_entry is not None
+            and current_scope.table is not None
+            and current_scope.table.get("kind") == "profile"
+        ):
+            meta_entry = None
+
         if meta_entry is not None:
             key_raw = meta_entry[0].strip()
             key_norm = _normalize_key(key_raw)
             value_raw = meta_entry[1].strip()
             alias = KEY_ALIASES.get(key_norm)
             if alias is None:
+                profile_name = _effective_profile(
+                    file_scope, current_group, current_tool, current_scope
+                )
+                profile_spec = _load_profile_txt_spec(profile_name)
+                profile_key = profile_spec["keys"].get(key_norm)
+                if profile_key is not None:
+                    canonical, typ = profile_key
+                    if current_scope.kind == "section":
+                        raise TxtInputError(
+                            line_no,
+                            f"profile key {key_raw!r} is not allowed inside [S]; "
+                            "move it to file, [G], or [T] scope",
+                            source,
+                        )
+                    if current_scope.table is not None:
+                        raise TxtInputError(
+                            line_no,
+                            "metadata key appears after the data table in the same "
+                            "scope; move keys above the table or open a new "
+                            "[S]/[T]/[G]",
+                            source,
+                        )
+                    if canonical in current_scope.profile_keys:
+                        raise TxtInputError(
+                            line_no,
+                            f"duplicate key {key_raw!r} in the same scope",
+                            source,
+                        )
+                    value = _parse_profile_value(
+                        typ, value_raw, key_raw, line_no, source
+                    )
+                    current_scope.profile_keys[canonical] = {
+                        "value": value,
+                        "line": line_no,
+                        "key": key_norm,
+                        "raw_key": key_raw,
+                        "scope": current_scope.kind,
+                        "scope_label": current_scope.label,
+                        "source": source,
+                    }
+                    continue
                 raise TxtInputError(
                     line_no,
                     f"unknown key {key_raw!r} (normalized {key_norm!r}); see "
@@ -958,7 +1134,23 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
                 source,
             )
         if current_scope.table is None:
-            current_scope.table = _parse_header(line_text, line_no, source)
+            profile_name = _effective_profile(
+                file_scope, current_group, current_tool, current_scope
+            )
+            profile_spec = _load_profile_txt_spec(profile_name)
+            table_spec = profile_spec.get("table") or {}
+            label_column = table_spec.get("label_column")
+            tokens = line_text.split()
+            if label_column and tokens and tokens[0].lower() == label_column:
+                current_scope.table = _parse_profile_table_header(
+                    line_text, line_no, label_column, source
+                )
+            else:
+                current_scope.table = _parse_header(line_text, line_no, source)
+        elif current_scope.table.get("kind") == "profile":
+            _parse_profile_table_row(
+                line_text, current_scope.table, line_no, source
+            )
         else:
             _parse_row(line_text, current_scope.table, line_no, source)
 
@@ -1051,36 +1243,95 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
                 if "range" not in section_payload and "range" in outer_plain:
                     section_payload["range"] = outer_plain["range"]
                 if section.table is not None:
-                    section_payload["points"] = [
-                        point for _line, point in section.table["rows"]
-                    ]
-                    tables_info.append({
-                        "scope": "section",
-                        "label": section.label,
-                        "line": section.table["line"],
-                        "header": section.table["header"],
-                        "inst_columns": _ordered_columns(section.table["inst_cols"]),
-                        "std_columns": _ordered_columns(section.table["std_cols"]),
-                        "rows": len(section.table["rows"]),
-                    })
+                    if section.table.get("kind") == "profile":
+                        section_payload["profile_txt"] = {
+                            "tables": [{
+                                "line": section.table["line"],
+                                "label_column": section.table["label_column"],
+                                "columns": section.table["columns"],
+                                "rows": [
+                                    row for _line, row in section.table["rows"]
+                                ],
+                            }]
+                        }
+                        tables_info.append({
+                            "scope": "section",
+                            "label": section.label,
+                            "line": section.table["line"],
+                            "header": section.table["header"],
+                            "kind": "profile",
+                            "columns": section.table["columns"],
+                            "rows": len(section.table["rows"]),
+                        })
+                    else:
+                        section_payload["points"] = [
+                            point for _line, point in section.table["rows"]
+                        ]
+                        tables_info.append({
+                            "scope": "section",
+                            "label": section.label,
+                            "line": section.table["line"],
+                            "header": section.table["header"],
+                            "inst_columns": _ordered_columns(
+                                section.table["inst_cols"]
+                            ),
+                            "std_columns": _ordered_columns(
+                                section.table["std_cols"]
+                            ),
+                            "rows": len(section.table["rows"]),
+                        })
                 elif "points" in section_entries:
                     section_payload["points"] = section_entries["points"]["value"]
                 section_payloads.append(section_payload)
             data["sections"] = section_payloads
         else:
             if tool_scope.table is not None:
-                data["points"] = [
-                    point for _line, point in tool_scope.table["rows"]
-                ]
-                tables_info.append({
-                    "scope": "tool",
-                    "label": tool.get("label", ""),
-                    "line": tool_scope.table["line"],
-                    "header": tool_scope.table["header"],
-                    "inst_columns": _ordered_columns(tool_scope.table["inst_cols"]),
-                    "std_columns": _ordered_columns(tool_scope.table["std_cols"]),
-                    "rows": len(tool_scope.table["rows"]),
-                })
+                if tool_scope.table.get("kind") == "profile":
+                    tables_info.append({
+                        "scope": "tool",
+                        "label": tool.get("label", ""),
+                        "line": tool_scope.table["line"],
+                        "header": tool_scope.table["header"],
+                        "kind": "profile",
+                        "columns": tool_scope.table["columns"],
+                        "rows": len(tool_scope.table["rows"]),
+                    })
+                    data.setdefault("_profile_tables", []).append({
+                        "line": tool_scope.table["line"],
+                        "label_column": tool_scope.table["label_column"],
+                        "columns": tool_scope.table["columns"],
+                        "rows": [
+                            row for _line, row in tool_scope.table["rows"]
+                        ],
+                    })
+                else:
+                    data["points"] = [
+                        point for _line, point in tool_scope.table["rows"]
+                    ]
+                    tables_info.append({
+                        "scope": "tool",
+                        "label": tool.get("label", ""),
+                        "line": tool_scope.table["line"],
+                        "header": tool_scope.table["header"],
+                        "inst_columns": _ordered_columns(
+                            tool_scope.table["inst_cols"]
+                        ),
+                        "std_columns": _ordered_columns(
+                            tool_scope.table["std_cols"]
+                        ),
+                        "rows": len(tool_scope.table["rows"]),
+                    })
+
+        profile_keys = {}
+        for scope in outer_scopes:
+            for key, item in scope.profile_keys.items():
+                profile_keys[key] = item["value"]
+        profile_tables = data.pop("_profile_tables", [])
+        if profile_keys or profile_tables:
+            data["profile_txt"] = {
+                "keys": profile_keys,
+                "tables": profile_tables,
+            }
 
         # Provenance for preflight hints (ignored by compute/render).
         keys_info = {}
@@ -1098,10 +1349,12 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
         columns = {
             "sp": any("sp" in table["header"] for table in tables_info),
             "inst": max(
-                (len(table["inst_columns"]) for table in tables_info), default=0
+                (len(table.get("inst_columns") or []) for table in tables_info),
+                default=0,
             ),
             "std": max(
-                (len(table["std_columns"]) for table in tables_info), default=0
+                (len(table.get("std_columns") or []) for table in tables_info),
+                default=0,
             ),
             "headers": [table["header"] for table in tables_info],
         }

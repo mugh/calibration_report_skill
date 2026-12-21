@@ -688,9 +688,19 @@ def expand_rows_tex(text, limits, group_limits):
             if count is None:
                 count = limits.get("", 0)
         else:
-            count = (group_limits or {}).get(group + "_")
-            if count is None and group.endswith("_"):
-                count = (group_limits or {}).get(group)
+            candidates = []
+            if prefix:
+                candidates.append(prefix + group)
+                if not group.endswith("_"):
+                    candidates.append(prefix + group + "_")
+            candidates.append(group + "_")
+            if group.endswith("_"):
+                candidates.append(group)
+            count = None
+            for key in candidates:
+                if key in (group_limits or {}):
+                    count = group_limits[key]
+                    break
             if count is None:
                 raise SystemExit(
                     f"Row block [[ROWS_BEGIN:{group}]] has no row count in "
@@ -1264,7 +1274,10 @@ def render_multi(args, data, result, common, sections, pdf_path):
         f"S{index}_": len(section_result.get("points", []))
         for index, section_result in enumerate(section_results, start=1)
     }
-    group_limits = result.get("profile_row_groups") or {}
+    group_limits = dict(result.get("profile_row_groups") or {})
+    for index, section_result in enumerate(section_results, start=1):
+        for key, value in (section_result.get("profile_row_groups") or {}).items():
+            group_limits[f"S{index}_{key}"] = value
     rendered = render_document(
         args.template, values, limits, group_limits, len(sections),
         pdf_path, result, data,
@@ -1309,9 +1322,12 @@ def render_multi(args, data, result, common, sections, pdf_path):
             {
                 "id": section.get("id"),
                 "label": section.get("label"),
-                "points": len(section.get("points", [])),
+                "points": len(
+                    (section_results[index - 1] if index - 1 < len(section_results) else {})
+                    .get("points", [])
+                ),
             }
-            for section in sections
+            for index, section in enumerate(sections, start=1)
         ],
         "points": sum(len(section.get("points", [])) for section in sections),
         "logo": logo_info,
@@ -1410,9 +1426,13 @@ def main():
     if expanded:
         values.update(build_section_values(data, result, 1))
         limits["S1_"] = len(points)
+    group_limits = dict(result.get("profile_row_groups") or {})
+    if expanded:
+        for key, value in list(group_limits.items()):
+            group_limits["S1_" + key] = value
     rendered = render_document(
         args.template, values, limits,
-        result.get("profile_row_groups") or {}, 1,
+        group_limits, 1,
         pdf_path, result, data,
     )
     prefix = "S1_" if expanded else ""

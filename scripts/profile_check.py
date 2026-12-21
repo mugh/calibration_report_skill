@@ -133,6 +133,64 @@ def check(folder):
                     )
         except Exception as exc:
             errors.append(f"manifest templates validation failed: {exc}")
+    txt_spec = manifest.get("txt_input")
+    if txt_spec is not None:
+        if not isinstance(txt_spec, dict):
+            errors.append("manifest txt_input must be an object")
+        else:
+            keys_spec = txt_spec.get("keys")
+            if keys_spec is not None:
+                if not isinstance(keys_spec, dict):
+                    errors.append("txt_input.keys must be an object")
+                else:
+                    for key_name, decl in keys_spec.items():
+                        normalize = lambda raw: re.sub(
+                            r"[^a-z0-9]+", "_", str(raw).lower()
+                        ).strip("_")
+                        if not re.fullmatch(r"[a-z][a-z0-9_]*", str(key_name)):
+                            errors.append(
+                                f"txt_input key {key_name!r} must be snake_case"
+                            )
+                        if isinstance(decl, str):
+                            decl = {"type": decl}
+                        if not isinstance(decl, dict):
+                            errors.append(
+                                f"txt_input key {key_name!r} must be a string "
+                                "type or an object"
+                            )
+                            continue
+                        value_type = decl.get("type", "text")
+                        if value_type not in ("text", "number", "number_list"):
+                            errors.append(
+                                f"txt_input key {key_name!r} has invalid type "
+                                f"{value_type!r}"
+                            )
+                        aliases = decl.get("aliases", [])
+                        if not isinstance(aliases, list) or any(
+                            not isinstance(alias, str) or not alias.strip()
+                            for alias in aliases
+                        ):
+                            errors.append(
+                                f"txt_input key {key_name!r} aliases must be "
+                                "non-empty strings"
+                            )
+                        elif len({normalize(alias) for alias in aliases}) != len(aliases):
+                            errors.append(
+                                f"txt_input key {key_name!r} has duplicate aliases"
+                            )
+            table_spec = txt_spec.get("table")
+            if table_spec is not None:
+                if not isinstance(table_spec, dict):
+                    errors.append("txt_input.table must be an object")
+                else:
+                    label_column = table_spec.get("label_column")
+                    if not isinstance(label_column, str) or not re.fullmatch(
+                        r"[a-z][a-z0-9_]*", label_column
+                    ):
+                        errors.append(
+                            "txt_input.table.label_column must be a snake_case "
+                            "string"
+                        )
     produced_scalars = set()
     tests_folder = os.path.join(folder, "tests")
     if os.path.isdir(tests_folder):

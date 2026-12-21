@@ -59,7 +59,7 @@ starts fresh from file scope (it does not inherit the previous `[G]`).
 - `[S]` accepts only section keys: `id`, `unit`, `quantity`, `input_type`,
   `res`/`resolusi`/`resolution`, `range`, `result_mode`,
   `correction_method`, `conversion`, `components`, `cmc`, `tol`/`conformity`,
-  `label`, `footnote`, `std`, `env_alat`, `points`.
+  `label`, `footnote`, `std`, `env_alat`, `points`, `presentation`.
   Any other key inside `[S]` (for example `nama`, `tgl`, `profile`) is
   rejected with the source line number; move it to file, `[G]`, or `[T]`.
 - Duplicate keys in the same scope are rejected with the source line number.
@@ -205,8 +205,8 @@ Notes:
   `conformity:`.
 - Profile tolerance object: `tol: {"value": 1, "unit": "s/min"}` (only the
   keys `value` and optional `unit`, with numeric `value`) is routed intact to
-  `data["tolerance"]` / `section["tolerance"]` for profile hooks such as the
-  `time` profile. This is not a conformity object.
+  `data["tolerance"]` / `section["tolerance"]` for profile hooks that expect a
+  tolerance object. This is not a conformity object.
 
 ## Data tables
 
@@ -234,12 +234,12 @@ sp inst std1 std2 std3
   when there are no sections). Fixed columns/counts per section; a section's
   table is independent of other sections.
 
-For profile inputs that need structured points (for example the `time`
-profile's `start`, `end`, `frequency` objects), use a `points:` JSON key in
-the same scope instead of a table:
+For profile inputs that need structured points (for example start/end objects),
+use a `points:` JSON key in the same scope instead of a table, or use the
+profile's declared row table (`txt_input.table`, see below). Generic example:
 
 ```text
-points: [{"setpoint":10800,"frequency":100,"uut":{"start":0.0,"end":11100.0},"std":{"start":0.0,"end":10800.0}}]
+points: [{"setpoint":10800,"uut":{"start":0.0,"end":11100.0},"std":{"start":0.0,"end":10800.0}}]
 ```
 
 ## Full example (general, multi-section)
@@ -341,65 +341,38 @@ sp inst std
 Values shown here are illustrative; supply real certificate data and
 user-approved uncertainty components.
 
-## Profile example (`time`)
+## Profile-specific TXT extensions
 
-```text
-profile: time
-nama: Stopwatch Digital
-merek: Extech
-tipe: 365535
-sn: A123456
-range: 0 - 24 h
-tgl: 2026-12-16
-tek: Teknisi
-app: Approver
-presentation: count_up
-res: 0.01
-std:
-  [
-    {
-      "nomet": "CT-01",
-      "nama": "Counter Timer",
-      "role": "standard",
-      "function": "counter_timer",
-      "unit": "Hz",
-      "resolusi": 0.0001,
-      "cert_U": 0.001,
-      "cert_k": 2,
-      "due": "2027-01-01",
-      "allowed": "Y",
-      "traceable": "KAN",
-      "corrections": [{"setpoint": 100, "koreksi": 0.0025}]
-    },
-    {
-      "nomet": "FG-01",
-      "nama": "Frequency Generator",
-      "role": "standard",
-      "function": "frequency_generator",
-      "unit": "Hz",
-      "resolusi": 0.0001,
-      "cert_U": 0.0001,
-      "cert_k": 2,
-      "due": "2027-01-01",
-      "allowed": "Y",
-      "traceable": "KAN",
-      "corrections": [{"setpoint": 100, "koreksi": 0.0001}]
-    }
-  ]
-components:
-  [
-    {"name": "Resolution UUT", "source": "uut_resolution", "type": "B", "distribution": "rectangular"},
-    {"name": "Counter timer certificate", "source": "std_cert", "nomet": "CT-01", "type": "B", "distribution": "normal", "c": -0.0001},
-    {"name": "Frequency generator certificate", "source": "std_cert", "nomet": "FG-01", "type": "B", "distribution": "normal", "c": -0.0001},
-    {"name": "Hand reaction (camera method)", "source": "fixed", "value": 0, "type": "B", "distribution": "rectangular"}
-  ]
-display_setpoints: {"second": [1, 30, 60], "minute": [10, 30, 60], "hour": [1, 3]}
-prosedur: IK-E016 Rev 2
-tol: {"value": 1, "unit": "s/min"}
-[T SW-1]
-id: SW-1
-points: [{"setpoint": 10800, "frequency": 100, "uut": {"start": 0.0, "end": 11100.0}, "std": {"start": 0.0, "end": 10800.0}}]
+Profiles can declare their own metadata keys and a row-labelled table in
+`profiles/<name>/profile.json` under `txt_input`. The core parser owns only the
+generic mechanism; profile-specific key names, table layout, and value meaning
+live in that profile's `notes.md`.
+
+Manifest declaration shape:
+
+```json
+"txt_input": {
+  "keys": {
+    "mykey": {"type": "number", "aliases": ["alias1"]},
+    "mylist": {"type": "number_list"}
+  },
+  "table": {"label_column": "type"}
+}
 ```
+
+- `keys`: alias -> canonical profile key. Supported value types are `text`,
+  `number`, and `number_list`. Profile keys may appear at file, `[G]`, or `[T]`
+  scope (nearest wins); they are rejected inside `[S]`. Values are placed in
+  internal JSON under `profile_txt.keys`.
+- `table`: when the first table header token matches `label_column`, the table
+  is a profile row table: first column is a row label, remaining columns are
+  named cells kept as raw strings. Rows are placed in internal JSON under
+  `profile_txt.tables`; the profile hook validates and interprets them. Profile
+  tables are accepted directly under `[T]` or inside an `[S]` section (one
+  table per scope, and not mixed with a direct `[T]` table or `points:`).
+- `presentation` may be set at file/`[G]`/`[T]` scope or inside `[S]`, so one
+  tool can hold sections with different presentation variants.
+- A profile-specific TXT example belongs in `profiles/<name>/notes.md`.
 
 ## Provenance and preflight hints
 

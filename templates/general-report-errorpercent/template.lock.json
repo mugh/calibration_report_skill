@@ -140,10 +140,10 @@
     "uses_section_tokens": true,
     "needs_multi_section": true
   },
-  "checker_version": "0.7.4",
-  "checked_by": "template.py 0.7.4",
-  "checked_at": "2026-12-20",
+  "checker_version": "0.8.0",
+  "checked_by": "template.py 0.8.0",
+  "checked_at": "2026-12-21",
   "approved_by": "Mughni Yumashar",
-  "approved_at": "2026-12-20",
+  "approved_at": "2026-12-21",
   "note": ""
 }

@@ -63,6 +63,7 @@ Recommended fields:
 | `presentation` | Named variants with fields and row groups; default variant. |
 | `tokens` | Token registry: `{"scalars": {"NAME": "description"}, "row_groups": {"SEC_": {"factor":1,"unit":"s","fields":["SP","DEV"],"description":"..."}}}`. Required when the profile emits `profile_tokens`; `profile_check` rejects undocumented tokens. |
 | `templates` | Optional template registry binding: `{"default": "<template-id>", "variants": {"<presentation>": "<template-id>"}}`. `render.py`/`preflight.py` use the variant or default template when `--template` is omitted; every referenced template must exist in `templates/<id>/` and be owned by this profile. |
+| `txt_input` | Optional TXT extension: `{"keys": {"<key>": {"type": "text|number|number_list", "aliases": ["..."]}}, "table": {"label_column": "<col>"}}`. The core parser accepts these profile keys (file/`[G]`/`[T]` scope) and a row-labelled table under `[T]` or each `[S]`, and passes the raw values to the hook as `data["profile_txt"] = {"keys": {...}, "tables": [...]}` (a section's table sits in that section's `profile_txt.tables`). |
 | `hooks` | `{"file": "hooks.py", "functions": ["validate", "compute", "calc"]}`. |
 | `rules` | Repeats core hard rules and profile-specific constraints. |
 
@@ -147,14 +148,23 @@ on that JSON.
 
 - Common metadata uses the core TXT key aliases (`id`, `nama`, `res`, `std`,
   `env_alat`, `tol`, `tgl`, `trm`, `tek`, `app`, ...). See `references/txt-format.md`.
-- Structured profile raw input uses the existing generic structured keys in
-  TXT, for example `points: [...]`, `display_setpoints: {...}`, `std: [...]`,
-  `components: [...]`, `tol: ...`, and `presentation: <variant>`. JSON values
-  may stay on one line or span multiple indented lines. The `time` profile is
-  the worked example: `points:` carries start/end objects, `display_setpoints`
-  drives its `SEC_`/`MIN_`/`HOUR_` row groups, and
-  `tol: {"value": 1, "unit": "s/min"}` is routed to `data["tolerance"]`
-  (profile-hook tolerance object, not the general `conformity` block).
+- Structured profile raw input can use the existing generic structured keys in
+  TXT, for example `points: [...]`, `std: [...]`, `components: [...]`,
+  `tol: ...`, and `presentation: <variant>`. JSON values may stay on one line
+  or span multiple indented lines.
+- A profile may declare its own TXT keys and a row-labelled table in
+  `profile.json` under `txt_input`; the parser stores them in internal JSON
+  as `profile_txt.keys` and `profile_txt.tables`. Profile-specific key names,
+  table layout, and interpretation belong in that profile's `notes.md`.
+  `profiles/time` is the worked example: it declares `freq`,
+  `display_sec`, `display_min`, `display_hr` and a `type` row table, and its
+  hook converts the raw totalizer/clock data into time points.
+- `presentation` is also a section key, so one tool can have `[S]` sections
+  with different presentation variants. For multi-section templates, profile
+  tokens are section-prefixed (`S1_`, `S2_`, ...); per-section row groups live
+  in each section result's `profile_row_groups`, and the hook copies
+  `profile_tokens` / `profile_row_groups` onto each `sections[]` entry so the
+  renderer can expand `S1_SEC_1_DEV`-style tokens with per-section counts.
 - If a new profile needs a brand-new metadata alias, section key, or table
   column name, that is a core TXT-parser change (`scripts/txt_input.py` and
   docs/tests, followed by a new core release lock), not a profile-only edit.
@@ -167,9 +177,10 @@ Template binding in `profile.json`:
 
 ```json
 "templates": {
-  "default": "time-count_up",
+  "default": "time-default",
   "variants": {
-    "count_up": "time-count_up"
+    "count_up": "time-default",
+    "count_down": "time-default"
   }
 }
 ```
@@ -239,7 +250,7 @@ hash/approver) so the validated software and profile version are traceable.
 `profiles/time` is the reference implementation. Its profile-specific
 decisions, formulas, tokens, TXT input (`points`, `display_setpoints`,
 tolerance object), template binding (`templates.default`/`variants` ->
-`time-count_up`), and notes live in `profiles/time/notes.md`; keep this
+`time-default`), and notes live in `profiles/time/notes.md`; keep this
 contract generic. Its `profiles/time/tests/input.example.json` is the sample
 used by `profile_check.py` and by `template.py check`/`preview` compile tests.
 
@@ -262,9 +273,10 @@ used by `profile_check.py` and by `template.py check`/`preview` compile tests.
    point). This sample is used by `profile_check.py` and by
    `template.py check`/`preview` compile tests.
 5. Decide the TXT input shape using core TXT keys; for structured raw points
-   use `points: [...]` / profile keys such as `display_setpoints` (see
-   `references/txt-format.md` and `profiles/time`). Test the sample through
-   `txt_input.parse_string` if it should be usable from TXT.
+   use `points: [...]` or declare profile keys/row table in `profile.json`
+   `txt_input` and document the layout in `profiles/<name>/notes.md` (see
+   `profiles/time`). Test the sample through `txt_input.parse_string` if it
+   should be usable from TXT.
 6. Add templates under `profiles/<name>/templates/` (`.tex`) if presentation
    differs. Use `profile_tokens` plus normal core tokens. Document exact row
    counts. Register production templates with

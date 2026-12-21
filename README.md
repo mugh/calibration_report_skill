@@ -90,7 +90,7 @@ laporan-kalibrasi/                  distribution package
 │   ├── general-default/
 │   ├── general-report-errornom/
 │   ├── general-report-errorpercent/
-│   └── time-count_up/
+│   └── time-default/
 └── profiles/
     └── time/                       reference profile (not locked yet)
 
@@ -303,7 +303,7 @@ def calc(data, result, manifest):
 **Template binding.** Register templates with `template.py new <id> --profile <name> [--variant <v>]`, then bind them:
 
 ```json
-"templates": {"default": "time-count_up", "variants": {"count_up": "time-count_up"}}
+"templates": {"default": "time-default", "variants": {"count_up": "time-default"}}
 ```
 
 Without `--template`, render and preflight pick the input `template:` key, else `templates.variants[presentation]`, else `templates.default` (`base` for `general`). Every referenced template must exist in `templates/<id>/` and be owned by the profile.
@@ -317,7 +317,7 @@ Without `--template`, render and preflight pick the input `template:` key, else 
 | Model | `F_eff = F + C_counter + C_generator`; `C_time = 1/F_eff − 1/F`; `D_std_corr = D_std + C_time`; `Δt = D_uut − D_std_corr`; relative accuracy `= Δt / setpoint duration` |
 | Presentation | `count_up` (default: paired second/minute setpoint table) and `timing_accuracy` (compact box, absolute accuracy in s/min = relative accuracy × 60) |
 | Tokens | scalars such as `TIME_F_EFF`, `TIME_CORRECTION`, `RELATIVE_ACCURACY_PCT`, `UNCERTAINTY`; row groups `SEC_`, `MIN_`, `HOUR_` driven by `display_setpoints` |
-| Template | `time-count_up`, bound through `templates.default` |
+| Template | `time-default`, bound through `templates.default` |
 | Uncertainty | user-supplied `components` (no hardcoded values) |
 
 Structured raw data travels through the existing generic TXT keys. No profile-specific parser is needed:

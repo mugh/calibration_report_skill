@@ -1,0 +1,241 @@
+% kalibrasi-template: id=time-default profile=time variant=default
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[a4paper, left=1.6cm, right=1.6cm, top=1.4cm, bottom=1.4cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[scaled=0.95]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+
+% Center X columns vertically in tabularx
+\renewcommand{\tabularxcolumn}[1]{m{#1}}
+\setlength{\parindent}{0pt}
+\pagestyle{empty}
+
+\begin{document}
+
+
+% =====================================================================
+% PAGE 1: CALIBRATION REPORT
+% =====================================================================
+
+{\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.25}
+\noindent
+\begin{tabular}{@{}p{2.5cm} p{0.2cm} p{5.2cm} p{0.4cm} p{2.5cm} p{0.2cm} p{4.9cm}@{}}
+\textbf{Instrument}    & : & {{NAMA}}       & & \textbf{Location}      & : & {{ALAMAT}} \\
+\textbf{Manufacture}   & : & {{MEREK}}      & & \textbf{User}          & : & {{PELANGGAN}} \\
+\textbf{Range}         & : & {{RANGE}}      & & \textbf{Nomet}         & : & {{NOMET}} \\
+\textbf{Serial Number} & : & {{SN}}         & & \textbf{Date Received} & : & {{TGL_TERIMA}} \\
+\textbf{Type}          & : & {{TIPE}}       & & \textbf{Cal. Location} & : & {{LOKASI}} \\[0.35cm]
+\multicolumn{7}{@{}p{\textwidth}@{}}{\rule{\textwidth}{0.4pt}}\\[0.05cm]
+\textbf{Room Temp.}    & : & {{SUHU}}       & & \textbf{Humidity}      & : & {{RH}} \\
+\textbf{Barometer}     & : & {{BARO}}       & & \textbf{Gravitation}   & : & {{GRAV}} \\
+\end{tabular}
+\noindent\rule{\textwidth}{0.4pt}\\[0.05cm]
+}
+
+\vspace{-6cm}
+
+% Quantity & Specification Header
+[[SECTION_BEGIN]]
+
+\vspace{8cm}
+
+\noindent
+\begin{tabularx}{\textwidth}{@{}p{4.5cm}X@{}}
+\textbf{{{S1_BESARAN}}} & \\ \hline
+\quad Resolution: {{S1_RESOLUSI}} & \\ \hline
+\quad Reference : {{PROSEDUR}} & \\ \hline
+\textbf{{{S1_PRESENTATION_LABEL}}} & \\
+Relative Accuracy & {{S1_RELATIVE_ACCURACY_PCT}} \% \\
+Absolute Accuracy & {{S1_ABSOLUTE_ACCURACY_S_PER_MIN}} s/min \\
+Uncertainty @95\% K = 2 & {{S1_UNCERTAINTY}} \\
+\multicolumn{2}{@{}l}{{{S1_TOLERANSI}}} \\
+\end{tabularx}
+
+\vspace{0.2em}
+
+% --- Setpoint deviation tables (one row group per display unit) ---
+\noindent
+\begin{minipage}[t]{0.32\textwidth}
+\vspace{0pt}
+\centering
+\small
+\begin{tabular}{|c|c|}
+\hline
+\multicolumn{2}{|c|}{\textbf{In Second}} \\ \hline
+Set Point & Deviation (s) \\ \hline
+[[ROWS_BEGIN:SEC_]]
+{{S1_SEC_1_SP}} & {{S1_SEC_1_DEV}} \\ \hline
+[[ROWS_END]]
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.32\textwidth}
+\vspace{0pt}
+\centering
+\small
+\begin{tabular}{|c|c|}
+\hline
+\multicolumn{2}{|c|}{\textbf{In Minute}} \\ \hline
+Set Point & Deviation (s) \\ \hline
+[[ROWS_BEGIN:MIN_]]
+{{S1_MIN_1_SP}} & {{S1_MIN_1_DEV}} \\ \hline
+[[ROWS_END]]
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.32\textwidth}
+\vspace{0pt}
+\centering
+\small
+\begin{tabular}{|c|c|}
+\hline
+\multicolumn{2}{|c|}{\textbf{In Hour}} \\ \hline
+Set Point & Deviation (s) \\ \hline
+[[ROWS_BEGIN:HOUR_]]
+{{S1_HOUR_1_SP}} & {{S1_HOUR_1_DEV}} \\ \hline
+[[ROWS_END]]
+\end{tabular}
+\end{minipage}
+[[SECTION_END]]
+\vspace{0.35cm}
+
+\newpage
+% Instruments & Additional Specifications
+{\normalsize
+\noindent\rule{\textwidth}{0.6pt}\\[0.08cm]
+\centerline{\textbf{Instrument Used For Calibration}}\\[-0.18cm]
+\noindent\rule{\textwidth}{0.6pt}\\[0.08cm]
+{\centering {{INSTRUMEN}}\par}}
+
+\vspace{10cm}
+
+{\normalsize
+\noindent\rule{\textwidth}{0.6pt}\\[0.08cm]
+\centerline{\textbf{Additional Specification Used for Calibration}}\\[-0.18cm]
+\noindent\rule{\textwidth}{0.6pt}\\[0.08cm]
+\centerline{ {{ADDITIONAL_REFERENCE}}}
+}
+
+\vspace{4cm}
+
+{\large\bfseries {{S1_CONFORMITY}}}\\[0.08cm]
+{\footnotesize {{TOLERANSI}}}\\[0.08cm]
+{\footnotesize {{S1_RULE}}}
+
+\vspace{0.35cm}
+{\small Before and after calibration are same}
+
+\vspace{0.35cm}
+
+% Signature Table & KAN Logo
+\noindent
+\begin{minipage}[c]{0.55\textwidth}
+\small
+\renewcommand{\arraystretch}{1.35}
+\begin{tabular}{|>{\centering\arraybackslash}p{4.1cm}|>{\centering\arraybackslash}p{4.1cm}|}
+\hline
+\textbf{Calibrated \& Checked By} & \textbf{Approved By} \\
+\hline
+{\footnotesize {{TEKNISI}}} & {\footnotesize {{APPROVER}}} \\
+\hline
+\rule{0pt}{1.0cm} & \rule{0pt}{1.0cm} \\
+\hline
+\end{tabular}
+\end{minipage}
+\hfill
+\begin{minipage}[c]{0.35\textwidth}
+\centering
+% Accreditation logo comes from assets/ ({{LOGO}} placeholder; hidden when scope <= 50%)
+{{LOGO}}
+
+\end{minipage}
+
+\vfill
+
+% Page 1 Footer
+\begin{center}
+\scriptsize The report shall not be reproduced except in full without approval of the laboratory can provide assurance that parts of a report are not taken out of context.
+\end{center}
+\vspace{-0.2cm}
+{\scriptsize F-DP708.01-01}
+
+
+% =====================================================================
+% CALIBRATION RAW DATA RECORD PAGE
+% =====================================================================
+\newpage
+
+\begin{center}
+{\large\bfseries REKAMAN DATA MENTAH KALIBRASI}
+\end{center}
+
+\vspace{0.15cm}
+
+% Instrument Information Table
+{\footnotesize
+\renewcommand{\arraystretch}{1.45}
+\noindent
+\begin{tabularx}{\textwidth}{|p{3.0cm}|X|p{2.4cm}|X|}
+\hline
+Tanggal terima     & {{TGL_TERIMA}} & Pembuat      & {{MEREK}} \\ \hline
+Nama Perusahaan    & {{PELANGGAN}}   & Type / Model & {{TIPE}} \\ \hline
+Alamat             & {{ALAMAT}}      & Nomor Seri   & {{SN}} \\ \hline
+Nama Alat          & {{NAMA}}        & Kapasitas    & {{RANGE}} \\ \hline
+Nomor Metrologi    & {{NOMET}}       & Resolusi     & {{RESOLUSI}} \\ \hline
+Temperatur Ruangan & {{SUHU_RAW}}   & Kelembaban   & {{RH_RAW}} \\ \hline
+\end{tabularx}
+}
+
+\vspace{0.35cm}
+
+% Signature Section
+{\small
+\textbf{Kalibrator Yang Dipergunakan :}\\
+{\footnotesize {{INSTRUMEN}}}
+
+\vspace{0.3cm}
+
+\textbf{Specification Used for Calibration}\\
+{\footnotesize {{PROSEDUR}}}
+
+\vspace{0.35cm}
+
+\hspace*{0.15cm}\textbf{Dikalibrasi Oleh :}\\[0.08cm]
+\renewcommand{\arraystretch}{1.35}
+\begin{tabular}{|p{2.0cm}|p{4.3cm}|}
+\hline
+Nama  & {{TEKNISI}} \\ \hline
+Paraf & \rule{0pt}{0.95cm} \\ \hline
+\end{tabular}
+}
+
+\vspace{0.6cm}
+[[SECTION_BEGIN]]
+{\small\bfseries {{S1_NO}}. {{S1_LABEL}} ({{S1_UNIT}})
+
+\vspace{0.15cm}
+
+% Raw Data Table
+\renewcommand{\arraystretch}{1.35}
+\noindent
+\begin{tabularx}{\textwidth}{|>{\centering\arraybackslash}p{1.0cm}|>{\centering\arraybackslash}X|>{\centering\arraybackslash}X|>{\centering\arraybackslash}X|>{\centering\arraybackslash}X|}
+\hline
+\rowcolor{gray!25}
+\textbf{No} & \multicolumn{2}{c|}{\textbf{Standar}} & \multicolumn{2}{c|}{\textbf{Inst}} \\ \cline{2-5}
+ & \textbf{Start} & \textbf{End} & \textbf{Start} & \textbf{End} \\ \hline
+[[ROWS_BEGIN:RAW_]]
+{{S1_RAW_1_NO}} & {{S1_RAW_1_STD_START}} & {{S1_RAW_1_STD_END}} & {{S1_RAW_1_UUT_START}} & {{S1_RAW_1_UUT_END}} \\ \hline
+[[ROWS_END]]
+\end{tabularx}
+}
+[[SECTION_END]]
+\vspace{0.75cm}
+
+\end{document}

@@ -1,8 +1,29 @@
 {
   "name": "time",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "result_schema_version": 1,
   "description": "Stopwatch / timer calibration from start-end time readings of UUT and frequency-generator + counter-timer standards. Relative accuracy scales deviations at display setpoints.",
+  "txt_input": {
+    "keys": {
+      "freq": {
+        "type": "number",
+        "aliases": ["frequency", "hz", "test_frequency"]
+      },
+      "display_sec": {
+        "type": "number_list",
+        "aliases": ["display_second", "display_seconds"]
+      },
+      "display_min": {
+        "type": "number_list",
+        "aliases": ["display_minute", "display_minutes"]
+      },
+      "display_hr": {
+        "type": "number_list",
+        "aliases": ["display_hour", "display_hours"]
+      }
+    },
+    "table": {"label_column": "type"}
+  },
   "applies_to": {
     "instrument": ["stopwatch", "timer"],
     "quantity": "Time",
@@ -33,6 +54,17 @@
         ],
         "row_groups": ["SEC", "MIN"]
       },
+      "count_down": {
+        "description": "Count-down stopwatch: same calculation as count_up; UUT readings decrease (duration = start - end).",
+        "fields": [
+          "RELATIVE_ACCURACY_PCT",
+          "ABSOLUTE_ACCURACY_S_PER_MIN",
+          "U95",
+          "TOLERANSI",
+          "REFERENSI"
+        ],
+        "row_groups": ["SEC", "MIN"]
+      },
       "timing_accuracy": {
         "description": "Compact timing accuracy box. TIMING_ACCURACY = absolute accuracy in s/min (relative accuracy x 60).",
         "fields": ["TIMING_ACCURACY", "UNCERTAINTY", "TOLERANSI", "REFERENSI"],
@@ -41,9 +73,10 @@
     }
   },
   "templates": {
-    "default": "time-count_up",
+    "default": "time-default",
     "variants": {
-      "count_up": "time-count_up"
+      "count_up": "time-default",
+      "count_down": "time-default"
     }
   },
   "tokens": {
@@ -64,7 +97,8 @@
       "TOLERANCE_VALUE": "Tolerance value with unit",
       "REFERENSI": "Reference/procedure text (lab.procedure)",
       "PROSEDUR": "Alias of REFERENSI",
-      "RESOLUSI": "UUT resolution with unit s"
+      "RESOLUSI": "UUT resolution with unit s",
+      "PRESENTATION_LABEL": "Presentation variant display label (Count Up / Count Down / Timing Accuracy)"
     },
     "row_groups": {
       "SEC_": {
@@ -84,6 +118,10 @@
         "factor": 3600,
         "unit": "h",
         "fields": ["SP", "DEV"]
+      },
+      "RAW_": {
+        "description": "Raw start/end readings per repeat (standard counts, UUT clock)",
+        "fields": ["NO", "STD_START", "STD_END", "UUT_START", "UUT_END"]
       }
     }
   },
