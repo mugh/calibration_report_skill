@@ -97,59 +97,26 @@ Individual stages are available as `txt_input.py`, `compute.py`,
   writing a `.tex` template.
 
 See `SKILL.md` for the full workflow and `references/` for details.
-Conformity and ISO/IEC 17025 practice, control of data-processing tools, and
-human review versus AI are summarized in the sections below.
 
-## Conformity and ISO/IEC 17025
+## Workflow aligned with ISO/IEC 17025
 
-Conformity is optional and used only when a statement is requested by the
-customer or required by the specification (ISO/IEC 17025:2017 clause 7.8.6).
-Without it the report must not contain PASS/FAIL.
+The workflow follows the principles of ISO/IEC 17025:2017. AI is only an
+assistant tool: calculations are deterministic Python, and verification,
+review and approval stay with authorized people.
 
-- `simple`: PASS if `|result| <= tolerance`, else FAIL.
-- `guardband`: PASS if `|result| <= tolerance - guard`; FAIL if
-  `|result| > tolerance + guard`; otherwise INDETERMINATE. The guard width
-  `guard` is supplied by the user/lab with a documented risk basis
-  (ILAC-G8 guidance); the skill does not choose it or derive it automatically
-  from `U`.
-- Overall: any FAIL -> FAIL; else any INDETERMINATE -> INDETERMINATE; else all
-  PASS -> PASS; disabled -> `NO_CONFORMITY`.
+1. **Equipment and traceability (6.4, 6.5):** only allowed, unexpired
+   standards are used, with no extrapolation of corrections.
+2. **Uncertainty (7.6):** GUM method using the laboratory's own uncertainty
+   components, with CMC floor.
+3. **Technical records (7.5):** inputs, results and calculation sheet are
+   traceable.
+4. **Reporting (7.8):** the laboratory's own template; statements of
+   conformity only when requested or required.
+5. **Data and software control (7.11):** core scripts, templates and profiles
+   are hash-locked, and changes need human approval.
 
-Tolerance and guard are numbers or expressions in the report/UUT unit using
-`standard`, `setpoint`, or `uut` (one percent basis per rule). The input/result
-JSON records the rule, tolerance, and statuses; the template must place
-`{{TOLERANCE}}`, `{{DECISION_RULE}}`, and `{{CONFORMITY}}` so the decision rule
-and result are reported clearly. `rule_text` is printed verbatim, never executed.
-
-## Data-processing tools and human review
-
-ISO/IEC 17025 (clause 7.11 for control of data and information management,
-clause 6.2 for personnel authorization, clause 7.8 for review/release of
-reports) requires controlled tools and accountable human review:
-
-- **Controlled tools and records.** Production runs use locked scripts and
-  `terms/core.json` (`release.lock.json`), locked user templates
-  (`template.lock.json`), and locked user profiles (`profile.lock.json`).
-  Development flags (`KALIBRASI_*_DEV`) are never for issuing reports.
-  `result.json` and the calculation-sheet footer record software version/commit
-  and lock metadata; keep input JSON, result JSON, calculation PDF, certificate
-  PDF, and version/lock records for traceability. Any change to scripts, terms,
-  templates, or profiles requires checks, human review, and re-lock. Changes to
-  `user/` configuration (`standards_source.md`, `local_naming.txt`) are
-  reviewed by the human. Standards data is fetched fresh per job; do not cache
-  authoritative certificate data in the skill.
-- **Human review; AI does not count.** The AI assistant is a data-processing
-  aid: it may extract, map, convert, write canonical TXT/JSON, run scripts, and
-  explain results, but an AI/agent is not a human reviewer, approver, or
-  signatory and does not count as human review/authorization. `approver` and
-  `technician` values and every lock approver must be real authorized people,
-  never an AI or invented name. Before release, a competent human reviews the
-  conformity decision rule/tolerance/guard/unit, input data and standards/CMC
-  selection, uncertainty components from the user's document, blockers/warnings,
-  sample values against `result.json`, the calculation sheet, template preview,
-  and the final certificate PDF; the lab retains that review/approval evidence.
-  AI checks and `template.py preview` (`PREVIEW / DRAFT`) do not replace human
-  review, and a preview is never delivered as a certificate.
+This describes the workflow design, not an accreditation or certification.
+Each laboratory validates the skill for its own use.
 
 ## Architecture
 
