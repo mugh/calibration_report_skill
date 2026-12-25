@@ -170,6 +170,21 @@ Never invent an approver name. `template.py preview` is marked
 `PREVIEW / DRAFT` and is never a certificate. `user/` configuration and real
 user assets are not hashed by `release.lock.json`.
 
+## Tests
+
+The reference test suite uses only the standard library and lives in `tests/`
+(outside the locked core):
+
+```bash
+python -m unittest discover -s tests -v
+python scripts/compute.py examples/input.example.json > /dev/null
+```
+
+`.github/workflows/tests.yml` runs the same checks on every push and pull
+request across supported Python versions. CI complements local runs: run tests
+locally while iterating, and let CI verify every pushed commit (and catch a
+missing release lock).
+
 ## References
 
 - `references/standards-data.md` — canonical standards data contract and gates
