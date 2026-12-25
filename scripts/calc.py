@@ -8,7 +8,7 @@ compiled with Tectonic (XeLaTeX fallback); no DOCX/officecli stage is used.
 
 Usage:
     python calc.py --input input.json --result result.json \
-        --out Laporan_<asset_id>_<YYYYMMDD>_perhitungan.pdf
+        --out Report_<asset_id>_<YYYYMMDD>_calculation.pdf
 """
 
 import argparse

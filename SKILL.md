@@ -225,8 +225,8 @@ If running individual scripts:
 python scripts/txt_input.py input.txt --out-dir work/inputs
 python scripts/compute.py work/inputs/<id>.json -o work/<id>.result.json
 python scripts/preflight.py --input <id>.json --result <id>.result.json [--template <id-or-path>]
-python scripts/render.py --input <id>.json --result <id>.result.json [--template <id-or-path>] --out "Laporan_<asset_id>_<YYYYMMDD>.pdf"
-python scripts/calc.py --input <id>.json --result <id>.result.json --out "Laporan_<asset_id>_<YYYYMMDD>_perhitungan.pdf"
+python scripts/render.py --input <id>.json --result <id>.result.json [--template <id-or-path>] --out "Report_<asset_id>_<YYYYMMDD>.pdf"
+python scripts/calc.py --input <id>.json --result <id>.result.json --out "Report_<asset_id>_<YYYYMMDD>_calculation.pdf"
 ```
 
 - `compute.py` `ok: false`: show `blockers` (they carry hints) and fix the TXT
@@ -248,7 +248,7 @@ python scripts/calc.py --input <id>.json --result <id>.result.json --out "Lapora
    standard, result, `U`). Do not trust the template to round.
 5. Calculation sheet: raw readings, correction arithmetic, `c`, `U`, CMC note,
    version footer, four sections.
-6. Report the two PDF paths only: certificate and `_perhitungan.pdf`.
+6. Report the two PDF paths only: certificate and `_calculation.pdf`.
 
 ## Maintenance tasks (only when the user asks)
 

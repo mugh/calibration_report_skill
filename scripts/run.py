@@ -80,10 +80,10 @@ def main():
         input_json = tool.get("input_json")
         if not input_json:
             fail("Parser did not produce an input JSON for a tool.", tool)
-        stem = tool.get("output_stem") or "Laporan"
+        stem = tool.get("output_stem") or "Report"
         result_json = os.path.join(work_dir, f"{stem}.result.json")
         cert_pdf = os.path.join(out_dir, f"{stem}.pdf")
-        calc_pdf = os.path.join(out_dir, f"{stem}_perhitungan.pdf")
+        calc_pdf = os.path.join(out_dir, f"{stem}_calculation.pdf")
 
         computed = run_script("compute.py", [input_json, "-o", result_json])
         if computed.returncode != 0:

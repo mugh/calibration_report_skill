@@ -10,7 +10,7 @@ fails. Only the PDF is delivered.
 
 Usage:
     python render.py --input input.json --result result.json \
-        --out Laporan_919974.pdf [--template path.tex]
+        --out Report_919974.pdf [--template path.tex]
 """
 
 import argparse

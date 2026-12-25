@@ -140,9 +140,9 @@ python scripts/txt_input.py /abs/job.canonical.txt --out-dir /abs/work/inputs
 python scripts/compute.py /abs/work/inputs/902437.json -o /abs/work/902437.result.json
 python scripts/preflight.py --input /abs/work/inputs/902437.json --result /abs/work/902437.result.json
 python scripts/render.py --input /abs/work/inputs/902437.json --result /abs/work/902437.result.json \
-  --out /abs/work/Laporan_902437_20261216.pdf
+  --out /abs/work/Report_902437_20261216.pdf
 python scripts/calc.py --input /abs/work/inputs/902437.json --result /abs/work/902437.result.json \
-  --out /abs/work/Laporan_902437_20261216_perhitungan.pdf
+  --out /abs/work/Report_902437_20261216_calculation.pdf
 ```
 
 Expected: `compute` returns `ok: true` with no blockers; `preflight` passes when

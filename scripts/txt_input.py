@@ -710,7 +710,7 @@ def _safe_stem(tool, index, data):
     date_text = str(uut.get("calibration_date") or "")
     match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", date_text)
     date_part = "".join(match.groups()) if match else "no_date"
-    return f"Laporan_{ident}_{date_part}"
+    return f"Report_{ident}_{date_part}"
 
 
 def _key_info(item, scope_kind):

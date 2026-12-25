@@ -119,9 +119,9 @@
   <text class="t" x="586" y="592">QA checks: leftover tokens empty, warnings read, pdfinfo / pdffonts / pdftotext,</text>
   <text class="t" x="586" y="609">sample rows compared with result.json; blocked report is never delivered</text>
   <text class="mono" x="586" y="636">Certificate PDF</text>
-  <text class="t" x="586" y="653">Laporan_&lt;asset_id&gt;_&lt;YYYYMMDD&gt;.pdf — final U only, template-driven layout</text>
+  <text class="t" x="586" y="653">Report_&lt;asset_id&gt;_&lt;YYYYMMDD&gt;.pdf — final U only, template-driven layout</text>
   <text class="mono" x="586" y="679">Calculation sheet PDF</text>
-  <text class="t" x="586" y="696">Laporan_&lt;asset_id&gt;_&lt;YYYYMMDD&gt;_perhitungan.pdf — raw data, correction, budget</text>
+  <text class="t" x="586" y="696">Report_&lt;asset_id&gt;_&lt;YYYYMMDD&gt;_calculation.pdf — raw data, correction, budget</text>
   <text class="h" x="586" y="725">Reference runbooks loaded on demand</text>
   <text class="t" x="586" y="744">standards-data · standards-sources · onboarding · writing-local-naming ·</text>
   <text class="t" x="586" y="761">writing-profile · writing-template · txt-format · input-schema · placeholders ·</text>
