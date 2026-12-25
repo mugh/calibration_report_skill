@@ -21,7 +21,6 @@ For each correction standard and environment recorder:
 | `range` | Optional maximum standard setpoint used for drift formulas. |
 | `certificate_number` | Certificate number. |
 | `due_date` | Certificate due date, ISO `YYYY-MM-DD`. |
-| `allowed` | `Y`/`N` (or YES/TRUE/1) from the controlled list. |
 | `traceability` | Traceability statement. |
 | `resolution` | Numeric resolution in the standard unit. |
 | `cert_u`, `cert_k` | Certificate expanded uncertainty and coverage factor. |
@@ -87,8 +86,9 @@ which channel/index applies. Do not silently choose one.
 
 Core enforces these gates for every profile:
 
-- `due_date >= calibration_date`, else blocker naming the standard and dates.
-- `allowed = 'Y'` (accepted: Y, YES, TRUE, 1), else blocker naming the standard.
+- `calibration_date` must be present and a valid ISO date, else blocker.
+- `due_date` must be present and a valid ISO date, else blocker; `due_date >=
+  calibration_date`, else blocker naming the standard and dates.
 - For every setpoint, the standard reading must fall inside the certificate
   points of every `standard` role. Outside range blocks that point (or skips it
   with a warning when `options.skip_blocked_points` is true). Never clamp or

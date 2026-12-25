@@ -58,7 +58,8 @@ produce both PDFs. Never compute or round by hand.
 ## Non-negotiables (full text: `references/rules.md`)
 
 - Never extrapolate a correction; a point outside the certificate range is
-  blocked (rule 1). An expired or not-allowed standard stops the report (2).
+  blocked (rule 1). An expired standard (or missing/invalid calibration date) stops
+  the report (2).
 - Uncertainty components come from the user; add none of your own and do not
   replace their divisor, sensitivity coefficient, or degrees of freedom (3, 13).
 - `U` has 2 significant figures; CMC floor only without unit conversion (4, 5).
@@ -192,10 +193,10 @@ source types and mapping. Fetch fresh data per job; do not rely on a stale
 cached copy. Write results into the canonical TXT:
 
 - `standards:` JSON list with `asset_id`, `name`, `role`, `unit`, `range`,
-  `certificate_number`, `due_date`, `allowed`, `traceability`, `resolution`,
+  `certificate_number`, `due_date`, `traceability`, `resolution`,
   `cert_u`, `cert_k`, `drift`, `uniformity`, `stability`, `corrections: [{"setpoint": ..., "correction": ...}]`.
 - `environment_instruments:` JSON for the thermohygro (`role: environment`,
-  `due_date`, `allowed`, ...), and `env_temperature_resolution`,
+  `due_date`, ...), and `env_temperature_resolution`,
   `env_temperature_cert_u`, `env_temperature_cert_k`,
   `env_humidity_resolution`, `env_humidity_cert_u`, `env_humidity_cert_k`.
 - `cmc:` as `[{"lo": ..., "hi": ..., "u": ...}]`; omit when there is none or
@@ -203,7 +204,8 @@ cached copy. Write results into the canonical TXT:
 - Resolve document codes (`reference:`, `procedure:`) to `CODE Rev N` as
   described in rule 21 when the database has one unambiguous revision.
 
-Standards gates (`due_date >= calibration_date`, `allowed = 'Y'`, setpoint inside
+Standards gates (`due_date` present and valid, `calibration_date` present and
+valid, `due_date >= calibration_date`, setpoint inside
 certificate range) are enforced in core for every profile. Otherwise stop and
 tell the user which standard or point failed.
 

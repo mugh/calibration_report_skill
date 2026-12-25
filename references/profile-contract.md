@@ -4,7 +4,7 @@ A profile extends the core `general` engine for an instrument type or quantity
 that differs in **raw input**, **calculation model**, **result presentation**,
 or **templates**. Core always owns: TXT parsing and template validation,
 uncertainty component evaluation, GUM combination, rounding, `U` two
-significant figures, CMC floor, expired/not-allowed standard gates, no
+significant figures, CMC floor, expired-certificate gates, no
 extrapolation, and the result envelope. A profile never computes uncertainty,
 GUM, CMC, or certificate gates itself; it supplies measurement values and result
 values, and the core completes each point and builds the envelope.
@@ -91,7 +91,7 @@ folder.
 
 - `validate(data, manifest) -> list[str]`
   Profile-specific required fields, required standard functions, point shape,
-  presentation variant. Do not repeat expired/allowed certificate gates: core
+  presentation variant. Do not repeat expired-certificate gates: core
   runs `standard_gate_blockers` for every profile before compute. Do not compute
   uncertainty.
 

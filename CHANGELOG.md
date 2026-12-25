@@ -1,0 +1,19 @@
+# Changelog
+
+## 0.9.0 (2026-12-25)
+
+- Conformity at negative setpoints: tolerance and guard expressions use absolute
+  percent-basis values; negative literal tolerance/guard still block.
+- `ERROR_PERCENT` always positive (absolute basis); component `ui` displayed as
+  a non-negative magnitude.
+- Core standard gates: missing or unreadable `due_date` and `calibration_date`
+  block; `allowed` field removed from gates, calculation sheet, schema, examples
+  and docs.
+- Safe expression evaluator converts overflow / power errors / non-finite
+  results into blockers naming the component or tolerance field.
+- Unit conversion helpers restored (`units_same`, `derive_affine`) with
+  conversion tests (`mV -> A`, `deg C -> deg F`, corrections, rejections).
+- Test suite added under `tests/` (stdlib unittest, outside the locked package).
+- README workflow aligned with ISO/IEC 17025 section; outputs named
+  `Report_<asset_id>_<YYYYMMDD>.pdf` and `_calculation.pdf`; user-owned logos
+  under `user/assets/` (no bundled logo); MPL-2.0 license.

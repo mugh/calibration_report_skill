@@ -408,7 +408,7 @@ def build_calc(data, result):
     holder.para("Standards used", bold=True, size="10pt",
                 spaceBefore="8pt", spaceAfter="3pt")
     std_rows = [[
-        "Asset ID", "Name", "Certificate Number", "Due", "Allowed", "Unit",
+        "Asset ID", "Name", "Certificate Number", "Due", "Unit",
         "Resolution", "Cert U", "k", "Drift", "Traceability",
     ]]
     for std in correction_standards:
@@ -417,7 +417,6 @@ def build_calc(data, result):
             std.get("name", "-"),
             std.get("certificate_number", "-"),
             fmt_date(std.get("due_date")),
-            std.get("allowed", "-"),
             std.get("unit", std_unit),
             fnum(std.get("resolution")),
             fnum(std.get("cert_u")),
@@ -426,10 +425,10 @@ def build_calc(data, result):
             std.get("traceability", "-"),
         ])
     if len(std_rows) == 1:
-        std_rows.append(["-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"])
-    holder.table(std_rows, [900, 2100, 1300, 1000, 800, 800, 1000, 1000,
+        std_rows.append(["-"] * 10)
+    holder.table(std_rows, [900, 2100, 1300, 1000, 800, 1000, 1000,
                             600, 2600, 2400],
-                 center_cols=(1, 4, 6, 7, 8, 9))
+                 center_cols=(1, 3, 5, 6, 7, 8))
 
     if result.get("warnings"):
         holder.para("Notes / warnings", bold=True, size="9pt",
@@ -866,7 +865,7 @@ def build_calc_multi(data, result):
     holder.para("Standards used", bold=True, size="10pt",
                 spaceBefore="8pt", spaceAfter="3pt")
     std_rows = [[
-        "Asset ID", "Name", "Certificate Number", "Due", "Allowed", "Unit",
+        "Asset ID", "Name", "Certificate Number", "Due", "Unit",
         "Resolution", "Cert U", "k", "Drift", "Traceability",
     ]]
     for std in correction_standards:
@@ -875,7 +874,6 @@ def build_calc_multi(data, result):
             std.get("name", "-"),
             std.get("certificate_number", "-"),
             fmt_date(std.get("due_date")),
-            std.get("allowed", "-"),
             std.get("unit") or "-",
             fnum(std.get("resolution")),
             fnum(std.get("cert_u")),
@@ -884,10 +882,10 @@ def build_calc_multi(data, result):
             std.get("traceability", "-"),
         ])
     if len(std_rows) == 1:
-        std_rows.append(["-"] * 11)
-    holder.table(std_rows, [900, 2100, 1300, 1000, 800, 800, 1000, 1000,
+        std_rows.append(["-"] * 10)
+    holder.table(std_rows, [900, 2100, 1300, 1000, 800, 1000, 1000,
                             600, 2600, 2400],
-                 center_cols=(1, 4, 6, 7, 8, 9))
+                 center_cols=(1, 3, 5, 6, 7, 8))
 
     for number, ctx in enumerate(contexts, start=1):
         unit = ctx["unit"]

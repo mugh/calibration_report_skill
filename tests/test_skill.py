@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""Reference and rejection test cases for calibration-report-skill (stdlib unittest)."""
+
+import copy
+import json
+import os
+import pathlib
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+os.environ.setdefault("KALIBRASI_DEV", "1")
+os.environ.setdefault("KALIBRASI_PROFILE_DEV", "1")
+
+import compute  # noqa: E402
+import engine  # noqa: E402
+
+
+def base_data():
+    return {
+        "profile": "general",
+        "unit": "V",
+        "result_mode": "deviation",
+        "uut": {
+            "asset_id": "U1",
+            "instrument_name": "Digital Multimeter",
+            "manufacturer": "Example",
+            "model": "M1",
+            "serial_number": "SN1",
+            "resolution": 0.1,
+            "calibration_date": "2026-12-16",
+        },
+        "standards": [{
+            "asset_id": "STD1",
+            "name": "Calibrator",
+            "role": "standard",
+            "unit": "V",
+            "due_date": "2027-01-01",
+            "traceability": "KAN",
+            "resolution": 0.01,
+            "cert_u": 0.01,
+            "cert_k": 2,
+            "drift": 0,
+            "uniformity": 0,
+            "stability": 0,
+            "corrections": [
+                {"setpoint": -200, "correction": 0},
+                {"setpoint": 200, "correction": 0},
+            ],
+        }],
+        "points": [{"setpoint": 10, "uut": [10.0], "std": [10.0]}],
+        "components": [{
+            "name": "Resolution UUT",
+            "type": "B",
+            "value": "uut.resolution/2",
+            "divisor": "sqrt(3)",
+            "c": 1,
+            "dof": "inf",
+            "domain": "uut",
+        }],
+    }
+
+
+class ConformityNegativeTests(unittest.TestCase):
+    def test_percent_tolerance_uses_absolute_basis(self):
+        for basis in ("setpoint", "standard", "uut"):
+            with self.subTest(basis=basis):
+                data = base_data()
+                data["conformity"] = {
+                    "enabled": True, "mode": "simple",
+                    "tolerance": f"10% * {basis}", "guard": "0", "rule_text": "",
+                }
+                data["points"] = [{"setpoint": -10, "uut": [-10.0], "std": [-10.0]}]
+                result = compute.compute(data)
+                self.assertTrue(result["ok"], result["blockers"])
+                point = result["points"][0]
+                self.assertAlmostEqual(point["tolerance"], 1.0, places=9)
+                self.assertEqual(point["status"], "PASS")
+
+    def test_negative_literal_tolerance_is_rejected(self):
+        data = base_data()
+        data["conformity"] = {
+            "enabled": True, "mode": "simple", "tolerance": "-1",
+            "guard": "0", "rule_text": "",
+        }
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("tolerance must not be negative" in b for b in result["blockers"]))
+
+    def test_negative_guard_is_rejected(self):
+        data = base_data()
+        data["conformity"] = {
+            "enabled": True, "mode": "guardband", "tolerance": "1",
+            "guard": "-1", "rule_text": "",
+        }
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("guard band must not be negative" in b for b in result["blockers"]))
+
+    def test_negative_point_override_tolerance_is_rejected(self):
+        data = base_data()
+        data["conformity"] = {
+            "enabled": True, "mode": "simple", "tolerance": "1",
+            "guard": "0", "rule_text": "",
+        }
+        data["points"] = [{"setpoint": 10, "uut": [10.0], "std": [10.0], "tolerance": "-0.5"}]
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("tolerance must not be negative" in b for b in result["blockers"]))
+
+    def test_negative_point_guard_percent_is_positive(self):
+        data = base_data()
+        data["conformity"] = {
+            "enabled": True, "mode": "guardband", "tolerance": "10% * setpoint",
+            "guard": "5% * setpoint", "rule_text": "",
+        }
+        data["points"] = [{"setpoint": -10, "uut": [-10.0], "std": [-10.0]}]
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        point = result["points"][0]
+        self.assertAlmostEqual(point["tolerance"], 1.0, places=9)
+        self.assertEqual(point["status"], "PASS")
+
+    def test_error_percent_is_absolute_at_negative_reference(self):
+        data = base_data()
+        data["conformity"] = {
+            "enabled": True, "mode": "simple", "tolerance": "10",
+            "guard": "0", "rule_text": "",
+        }
+        data["points"] = [{"setpoint": -10, "uut": [-10.0], "std": [-8.0]}]
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        point = result["points"][0]
+        # |deviation| / |corrected standard| * 100 = 2 / 8 * 100
+        self.assertAlmostEqual(point["error_percent"], 25.0, places=9)
+        self.assertGreaterEqual(point["error_percent"], 0.0)
+
+    def test_component_ui_is_absolute(self):
+        data = base_data()
+        data["components"] = [{
+            "name": "Fixed negative", "type": "B", "value": "-1",
+            "divisor": "2", "c": 1, "dof": "inf", "domain": "uut",
+        }]
+        negative = compute.compute(data)
+        positive_data = copy.deepcopy(data)
+        positive_data["components"][0]["value"] = "1"
+        positive = compute.compute(positive_data)
+        self.assertTrue(negative["ok"], negative["blockers"])
+        self.assertTrue(positive["ok"], positive["blockers"])
+        comp = negative["points"][0]["components"][0]
+        self.assertAlmostEqual(comp["ui"], 0.5, places=12)
+        self.assertAlmostEqual(
+            negative["points"][0]["U_computed"],
+            positive["points"][0]["U_computed"],
+            places=12,
+        )
+
+
+class StandardGateTests(unittest.TestCase):
+    def test_due_date_missing_is_blocker(self):
+        data = base_data()
+        data["standards"][0].pop("due_date")
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("due date missing" in b for b in result["blockers"]))
+
+    def test_due_date_invalid_is_blocker(self):
+        data = base_data()
+        data["standards"][0]["due_date"] = "not-a-date"
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("not a valid ISO date" in b for b in result["blockers"]))
+
+    def test_due_date_expired_is_blocker(self):
+        data = base_data()
+        data["standards"][0]["due_date"] = "2026-01-01"
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("certificate expired" in b for b in result["blockers"]))
+
+    def test_calibration_date_missing_is_blocker(self):
+        data = base_data()
+        data["uut"].pop("calibration_date")
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("Calibration date is missing" in b for b in result["blockers"]))
+
+    def test_calibration_date_invalid_is_blocker(self):
+        data = base_data()
+        data["uut"]["calibration_date"] = "16/12/2026"
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("Calibration date" in b and "not a valid ISO date" in b for b in result["blockers"]))
+
+    def test_allowed_field_is_ignored(self):
+        data = base_data()
+        data["standards"][0]["allowed"] = "N"
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        self.assertFalse(any("not allowed" in b for b in result["blockers"]))
+
+    def test_point_outside_certificate_range_is_blocker(self):
+        data = base_data()
+        data["standards"][0]["corrections"] = [
+            {"setpoint": 0, "correction": 0},
+            {"setpoint": 20, "correction": 0},
+        ]
+        data["points"] = [{"setpoint": 50, "uut": [50.0], "std": [50.0]}]
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("extrapolation is not allowed" in b for b in result["blockers"]))
+
+
+class ExpressionRobustnessTests(unittest.TestCase):
+    def test_huge_power_is_blocker_not_crash(self):
+        data = base_data()
+        data["components"] = [{
+            "name": "Extreme", "type": "B", "value": "1",
+            "divisor": "1", "c": 1, "dof": "9^9^9", "domain": "uut",
+        }]
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("Extreme" in b and "cannot be evaluated" in b for b in result["blockers"]))
+
+    def test_zero_negative_power_is_blocker_not_crash(self):
+        data = base_data()
+        data["components"] = [{
+            "name": "ZeroPower", "type": "B", "value": "0^-1",
+            "divisor": "1", "c": 1, "dof": "inf", "domain": "uut",
+        }]
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("ZeroPower" in b and "cannot be evaluated" in b for b in result["blockers"]))
+
+    def test_huge_power_in_tolerance_is_blocker(self):
+        data = base_data()
+        data["conformity"] = {
+            "enabled": True, "mode": "simple", "tolerance": "9^9^9",
+            "guard": "0", "rule_text": "",
+        }
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("conformity.tolerance" in b for b in result["blockers"]))
+
+
+class UnitConversionTests(unittest.TestCase):
+    def test_10mv_equals_1000a_ratio(self):
+        data = base_data()
+        data.update({
+            "unit": "A",
+            "conversion": {"from": "mV", "to": "A", "factor": 100},
+        })
+        data["uut"]["resolution"] = 1
+        data["standards"][0].update({
+            "unit": "mV", "resolution": 0.01, "cert_u": 0.01, "cert_k": 2,
+            "corrections": [
+                {"setpoint": 0, "correction": 0},
+                {"setpoint": 20, "correction": 0},
+            ],
+        })
+        data["points"] = [{"setpoint": 1000, "uut": [1000.0], "std": [10.0]}]
+        data["components"] = [{
+            "name": "Standard certificate", "type": "B", "value": "std.cert_u",
+            "divisor": "std.cert_k", "c": 1, "dof": "inf", "domain": "std",
+        }]
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        point = result["points"][0]
+        self.assertAlmostEqual(point["std_corrected"], 1000.0, places=9)
+        self.assertAlmostEqual(point["deviation"], 0.0, places=9)
+        comp = point["components"][0]
+        self.assertAlmostEqual(comp["ui"], 0.005, places=12)
+        self.assertAlmostEqual(comp["c"], 100.0, places=12)
+        self.assertAlmostEqual(point["U_computed"], 1.0, places=9)
+
+    def test_degc_to_degf_offset_and_delta_scaling(self):
+        data = base_data()
+        data.update({"unit": "°F", "conversion": {"from": "deg C", "to": "deg F"}})
+        data["uut"]["resolution"] = 0.1
+        data["standards"][0].update({
+            "unit": "deg C", "resolution": 0.01, "cert_u": 0.1, "cert_k": 2,
+            "corrections": [
+                {"setpoint": 0, "correction": 2},
+                {"setpoint": 20, "correction": 2},
+            ],
+        })
+        data["points"] = [{"setpoint": 50, "uut": [50.0], "std": [10.0]}]
+        data["components"] = [{
+            "name": "Standard certificate", "type": "B", "value": "std.cert_u",
+            "divisor": "std.cert_k", "c": 1, "dof": "inf", "domain": "std",
+        }]
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        conv = result["conversion"]
+        self.assertAlmostEqual(conv["factor"], 1.8, places=9)
+        self.assertAlmostEqual(conv["offset"], 32.0, places=9)
+        point = result["points"][0]
+        self.assertAlmostEqual(point["std_corrected"], 53.6, places=9)
+        self.assertAlmostEqual(point["deviation"], -3.6, places=9)
+        comp = point["components"][0]
+        self.assertAlmostEqual(comp["ui"], 0.05, places=12)
+        self.assertAlmostEqual(comp["c"], 1.8, places=9)
+        self.assertAlmostEqual(point["U_computed"], 0.18, places=9)
+
+    def test_correction_in_volts_converted_to_mv_before_scaling(self):
+        data = base_data()
+        data.update({
+            "unit": "A",
+            "conversion": {"from": "mV", "to": "A", "factor": 100},
+        })
+        data["uut"]["resolution"] = 1
+        data["standards"][0].update({
+            "unit": "mV", "resolution": 0.01, "cert_u": 0.01, "cert_k": 2,
+            # 0.005 V converted to 5 mV before input; reading is 10 mV
+            "corrections": [
+                {"setpoint": 0, "correction": 5},
+                {"setpoint": 20, "correction": 5},
+            ],
+        })
+        data["points"] = [{"setpoint": 1500, "uut": [1500.0], "std": [10.0]}]
+        data["components"] = [{
+            "name": "Standard certificate", "type": "B", "value": "std.cert_u",
+            "divisor": "std.cert_k", "c": 1, "dof": "inf", "domain": "std",
+        }]
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        point = result["points"][0]
+        self.assertEqual(point["corrections"][0]["value"], 5.0)
+        self.assertEqual(point["corrections"][0]["value_uut"], 500.0)
+        self.assertAlmostEqual(point["std_corrected"], 1500.0, places=9)
+        self.assertAlmostEqual(point["deviation"], 0.0, places=9)
+
+    def test_conversion_rejections(self):
+        data = base_data()
+        data["conversion"] = {"from": "mV", "to": "A", "factor": 100}
+        # unit still V, must match conversion.to
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("does not match conversion.to" in b for b in result["blockers"]))
+
+        data = base_data()
+        data["conversion"] = {"from": "V", "to": "mV", "factor": 1}
+        data["unit"] = "mV"
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("does not match unit conversion" in b for b in result["blockers"]))
+
+        data = base_data()
+        data.update({"unit": "A", "conversion": {"from": "mV", "to": "A"}})
+        data["standards"][0]["unit"] = "mV"
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("conversion.factor is required" in b for b in result["blockers"]))
+
+    def test_domain_mismatch_and_missing_domain_are_blockers(self):
+        data = base_data()
+        data.update({"unit": "A", "conversion": {"from": "mV", "to": "A", "factor": 100}})
+        data["standards"][0]["unit"] = "mV"
+        data["components"] = [{
+            "name": "Standard certificate", "type": "B", "value": "std.cert_u",
+            "divisor": "std.cert_k", "c": 1, "dof": "inf", "domain": "uut",
+        }]
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("domain is 'uut'" in b for b in result["blockers"]))
+
+        data["components"][0].pop("domain")
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("field 'domain'" in b for b in result["blockers"]))
+
+
+class RegressionTests(unittest.TestCase):
+    def test_example_general(self):
+        data = json.loads((ROOT / "examples" / "input.example.json").read_text())
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+
+    def test_profile_time_example_if_present(self):
+        path = ROOT / "user" / "profiles" / "time" / "tests" / "input.example.json"
+        if not path.is_file():
+            self.skipTest("user profile time is not installed in this checkout")
+        data = json.loads(path.read_text())
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+
+    def test_show_logo_only_above_half_scope(self):
+        data = json.loads((ROOT / "examples" / "input.example.json").read_text())
+        for lo, hi, expected in ((0, 600, True), (0, 25, False), (0, 35, True), (0, 5, False)):
+            with self.subTest(lo=lo, hi=hi):
+                item = copy.deepcopy(data)
+                item["cmc"] = [{"lo": lo, "hi": hi, "u": 0.37}]
+                result = compute.compute(item)
+                self.assertTrue(result["ok"], result["blockers"])
+                self.assertEqual(result["accreditation"]["show_logo"], expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

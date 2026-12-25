@@ -12,8 +12,6 @@ CREATE TABLE standards (
     range_max           REAL,                  -- optional max standard setpoint for drift formulas
     certificate_number  TEXT,
     due_date            DATE,
-    allowed             TEXT NOT NULL DEFAULT 'Y'
-                        CHECK (allowed IN ('Y', 'N')),
     traceability        TEXT,
     resolution          REAL,
     cert_u              REAL,
@@ -69,7 +67,7 @@ CREATE TABLE standard_channels (              -- optional per-channel field data
 -- user/standards_source.md (never store credentials in the skill).
 --
 -- select asset_id, name, role, unit, range_max, certificate_number, due_date,
---        allowed, traceability, resolution, cert_u, cert_k, drift, uniformity,
+--        traceability, resolution, cert_u, cert_k, drift, uniformity,
 --        stability, correction_method, function_name
 -- from standards
 -- where asset_id in (?, ?);

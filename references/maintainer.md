@@ -89,7 +89,7 @@ Full contract: `references/profile-contract.md`. Key points:
   and row groups after core fills uncertainty/CMC, optional `calc(data, result,
   manifest)`.
 - Core owns: parser, template validation, component evaluation, GUM, rounding,
-  `U` 2 significant figures, CMC floor, expired/allowed gates, no
+  `U` 2 significant figures, CMC floor, expired-certificate gates, no
   extrapolation, envelope.
 - Profile owns: raw data shape, result model, presentation/tokens, templates,
   required standards/defaults, profile validation, profile terms.

@@ -213,9 +213,18 @@ def eval_expression(expr, variables):
             return value
         raise FormulaError("unexpected token")
 
-    value = parse_expr()
+    try:
+        value = parse_expr()
+    except FormulaError:
+        raise
+    except (OverflowError, ZeroDivisionError) as exc:
+        raise FormulaError(f"arithmetic error: {exc}")
+    if isinstance(value, complex):
+        raise FormulaError("result is not a real number")
     if pos != len(tokens):
         raise FormulaError("unexpected trailing token")
+    if not math.isfinite(value):
+        raise FormulaError("result is not finite")
     return float(value)
 
 
@@ -408,7 +417,7 @@ def resolve_component(comp, point, standards, factor=1.0, std_unit="", conversio
                 "domain 'std' so the unit conversion factor is applied"
             )
 
-    ui = value / divisor
+    ui = abs(value / divisor)
     c = c_template
     note = "; ".join(
         f"{key}={field_forms[key]}" for key in ("value", "divisor", "c", "dof")
@@ -453,8 +462,8 @@ def basis_reference(basis, setpoint_value, corrected_std, uut_mean):
 
 def eval_tolerance_value(expr, setpoint_value, corrected_std, uut_mean):
     variables = {
-        "standard": corrected_std,
-        "setpoint": setpoint_value,
-        "uut": uut_mean,
+        "standard": abs(corrected_std) if corrected_std is not None else None,
+        "setpoint": abs(setpoint_value) if setpoint_value is not None else None,
+        "uut": abs(uut_mean) if uut_mean is not None else None,
     }
     return eval_expression(expr, variables)

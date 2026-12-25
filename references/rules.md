@@ -5,8 +5,9 @@ Numbering is stable: scripts, references and error messages cite these by number
 1. Never extrapolate a correction. A reading outside the certificate range is
    a blocked point. Ask the user: continue without that point, or stop.
 2. An expired standard certificate stops the whole report. "Expired" means the
-   standard's `due_date` is earlier than the calibration date. Also enforce
-   `allowed = 'Y'` from the controlled standard list.
+   standard's `due_date` is earlier than the calibration date. `due_date` and
+   `calibration_date` must be present and valid ISO dates; missing or unreadable
+   dates are blockers.
 3. Uncertainty components come from the user's document. Do not add, drop, or
    alter a component; use the user's name, type, value/expression, divisor, c,
    and dof exactly. Ask only when a field is missing, ambiguous, or cannot be

@@ -25,7 +25,6 @@
       "role": "standard",
       "certificate_number": "621-001/MET/05/06/2026",
       "due_date": "2027-05-07",
-      "allowed": "Y",
       "traceability": "KAN LK-042-IDN",
       "resolution": 0.01,
       "cert_u": 2.7,
@@ -54,7 +53,6 @@
       "role": "environment",
       "certificate_number": "23-003/MET/05/01/2026",
       "due_date": "2027-01-07",
-      "allowed": "Y",
       "traceability": "KAN LK-042-IDN"
     }
   ],

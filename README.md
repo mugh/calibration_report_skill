@@ -90,7 +90,7 @@ Individual stages are available as `txt_input.py`, `compute.py`,
 - **Profiles**: `user/profiles/<name>/` with `profile.json` (`terms`, defaults,
   presentation, tokens), hooks (`validate`, `compute`, `present`, optional
   `calc`), templates, tests, and `profile.lock.json`. Core owns GUM, rounding,
-  CMC floor, expired/allowed gates, no extrapolation, and the envelope.
+  CMC floor, expired-certificate gates, no extrapolation, and the envelope.
 - **Templates**: `user/templates/<id>/` (general) and
   `user/profiles/<name>/templates/<id>/` (profile); `template.py`
   new/check/preview/sync. `scripts/docx_extract.py` extracts a DOCX layout for

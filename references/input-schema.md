@@ -45,7 +45,7 @@ is accepted directly. All field names are English and come from
 Each entry: `asset_id`, `name`, `role` (`standard` or `environment`), `unit`,
 `range` (optional maximum standard setpoint for drift formulas), `function`
 (profile-defined, e.g. `counter_timer`), `certificate_number`, `due_date`,
-`allowed`, `traceability`, `resolution`, `cert_u`, `cert_k`, `drift`,
+`traceability`, `resolution`, `cert_u`, `cert_k`, `drift`,
 `uniformity`, `stability`, `correction_method`, `corrections` as
 `[{"setpoint": number, "correction": number}]`.
 

@@ -53,10 +53,10 @@ Folder `user/profiles/<name>/`:
    - `terms.table`: `label_column`, `columns` bases (`start`, `end`, ...),
      `row_labels`.
    - `terms.tokens.scalars`: every profile token, prefixed `<PROFILE>_`.
-   - `terms.tokens.row_groups`: prefix ending `_` and allowed `fields`.
+   - `terms.tokens.row_groups`: prefix ending `_` and `fields`.
 2. `hooks.py`:
    - `validate(data, manifest)` — only profile-specific requirements; do not
-     repeat expired/`allowed` checks (core runs them).
+     repeat expired-certificate checks (core runs them).
    - `compute(data, api, manifest)` — return `{"sections": [...]}` or a single
      section with points carrying measured values and result values. Do not
      return components, `uc`, `nu_eff`, `k`, `U_*`, CMC, scope, or

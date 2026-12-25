@@ -76,7 +76,7 @@ tolerance: 10% * setpoint
 standards:
   [
     {"asset_id": "71355", "name": "Chill Oil Bath Thamson TV12LT", "role": "standard",
-     "unit": "deg C", "due_date": "2027-05-07", "allowed": "Y",
+     "unit": "deg C", "due_date": "2027-05-07",
      "certificate_number": "621-001/SAMPLE", "traceability": "KAN",
      "resolution": 0.01, "cert_u": 2.7, "cert_k": 2,
      "drift": 0.01, "uniformity": 0.74, "stability": 0.09,
@@ -87,7 +87,7 @@ standards:
 environment_instruments:
   [
     {"asset_id": "919892", "name": "Digital Thermohygro Lab Temp",
-     "role": "environment", "due_date": "2027-05-07", "allowed": "Y"}
+     "role": "environment", "due_date": "2027-05-07"}
   ]
 components:
   [

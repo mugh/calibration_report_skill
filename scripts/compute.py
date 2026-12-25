@@ -487,24 +487,37 @@ def standard_gate_blockers(data):
     blockers = []
     warnings = []
     uut = data.get("uut") or {}
-    cal_date = uut.get("calibration_date")
+    cal_raw = uut.get("calibration_date")
+    cal_date = None
+    if not cal_raw:
+        blockers.append(
+            "Calibration date is missing; supply uut.calibration_date (YYYY-MM-DD)."
+        )
+    else:
+        try:
+            cal_date = date.fromisoformat(str(cal_raw))
+        except ValueError:
+            blockers.append(
+                f"Calibration date {cal_raw!r} is not a valid ISO date (YYYY-MM-DD)."
+            )
     for std in data.get("standards") or []:
         asset = std.get("asset_id")
-        due = std.get("due_date")
-        allowed = std.get("allowed")
-        if not due:
-            warnings.append(f"Standard {asset}: due date missing.")
-        else:
-            try:
-                if cal_date and date.fromisoformat(str(due)) < date.fromisoformat(str(cal_date)):
-                    blockers.append(
-                        f"Standard {asset} certificate expired ({due}) before "
-                        f"calibration date ({cal_date})."
-                    )
-            except ValueError:
-                warnings.append(f"Standard {asset}: bad date format.")
-        if allowed is not None and str(allowed).strip().upper() not in ("Y", "YES", "TRUE", "1"):
-            blockers.append(f"Standard {asset} is not allowed for use.")
+        due_raw = std.get("due_date")
+        if not due_raw:
+            blockers.append(f"Standard {asset}: due date missing.")
+            continue
+        try:
+            due = date.fromisoformat(str(due_raw))
+        except ValueError:
+            blockers.append(
+                f"Standard {asset}: due date {due_raw!r} is not a valid ISO date (YYYY-MM-DD)."
+            )
+            continue
+        if cal_date is not None and due < cal_date:
+            blockers.append(
+                f"Standard {asset} certificate expired ({due_raw}) before "
+                f"calibration date ({cal_raw})."
+            )
     return blockers, warnings
 
 
@@ -951,11 +964,11 @@ def _compute_one(data):
                     f"evaluated: {exc}"
                 )
                 continue
-            if point_tolerance < 0:
-                blockers.append(f"Point {idx} ({sp:g}): tolerance must not be negative.")
-                continue
         if point_tolerance_error:
             blockers.append(f"Point {idx} ({sp:g}): {point_tolerance_error}")
+            continue
+        if point_tolerance is not None and point_tolerance < 0:
+            blockers.append(f"Point {idx} ({sp:g}): tolerance must not be negative.")
             continue
 
         guard = 0.0
@@ -969,6 +982,9 @@ def _compute_one(data):
                     f"Point {idx} ({sp:g}): conformity.guard cannot be "
                     f"evaluated: {exc}"
                 )
+                continue
+            if guard < 0:
+                blockers.append(f"Point {idx} ({sp:g}): guard band must not be negative.")
                 continue
 
         uc, nu_eff, k = combine(resolved)
@@ -986,7 +1002,7 @@ def _compute_one(data):
                 deviation, point_tolerance, conformity_mode, guard, U_report
             )
 
-        ref_val = basis_reference(tolerance_basis, sp, corrected_std, uut_mean)
+        ref_val = abs(basis_reference(tolerance_basis, sp, corrected_std, uut_mean))
         error_percent = percent_of(abs(deviation), ref_val)
 
         results.append({
@@ -1469,7 +1485,7 @@ def _complete_profile_result(manifest, data, draft, pre_warnings):
             deviation = point.get("deviation")
             std_corrected = point.get("std_corrected", point.get("std_corrected_raw"))
             uut_mean = point.get("uut_mean")
-            ref_val = basis_reference(tolerance_basis, sp_num, std_corrected, uut_mean)
+            ref_val = abs(basis_reference(tolerance_basis, sp_num, std_corrected, uut_mean))
             error_percent = (
                 percent_of(abs(deviation), ref_val) if deviation is not None else None
             )

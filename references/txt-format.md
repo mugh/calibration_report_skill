@@ -156,7 +156,7 @@ Multi-line JSON values are joined until brackets balance.
 {
   "asset_id": "71355", "name": "Chill Oil Bath", "role": "standard",
   "unit": "deg C", "range": 100, "certificate_number": "621-001/...",
-  "due_date": "2027-05-07", "allowed": "Y", "traceability": "KAN",
+  "due_date": "2027-05-07", "traceability": "KAN",
   "resolution": 0.01, "cert_u": 2.7, "cert_k": 2,
   "drift": 0.01, "uniformity": 0.74, "stability": 0.09,
   "corrections": [{"setpoint": -20, "correction": -0.22}]

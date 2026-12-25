@@ -51,7 +51,7 @@ Sections:
   missing and ask whether it exists elsewhere or should be supplied manually.
 - If a table holds multiple quantities/ranges/channels, filter by the
   calibration's quantity/input type/unit; ask when ambiguous.
-- Normalize dates to ISO `YYYY-MM-DD`, `allowed` to `Y`/`N`, numbers to plain
+- Normalize dates to ISO `YYYY-MM-DD`, numbers to plain
   numeric values, and units consistently.
 - Never write to the user's database; read-only access only (SELECT / read
   tools). Never print or store credentials/tokens in `standards_source.md` or
