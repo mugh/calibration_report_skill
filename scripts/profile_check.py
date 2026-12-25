@@ -2,8 +2,7 @@
 """Validate a calibration profile folder against the profile contract.
 
 Usage:
-    python profile_check.py time
-    python profile_check.py time
+    python profile_check.py <name|folder>
 """
 
 import importlib.util

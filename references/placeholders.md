@@ -53,10 +53,11 @@ overfull boxes, and the lock.
 | `{{DECISION_RULE}}` | decision rule text |
 | `{{SCOPE_NOTE}}` | accreditation scope note |
 | `{{FOOTNOTE}}` | footnote plus result warnings and scope note |
-| `{{ISO17025_LOGO}}` | accreditation logo image from `assets/` |
+| `{{ISO17025_LOGO}}` | user accreditation logo image from `user/assets/` |
 
 `{{ISO17025_LOGO}}` uses `uut.iso17025_logo_file` / input
-`iso17025_logo_file` (default `logo_iso17025.png` under `assets/`) and
+`iso17025_logo_file` (a file name under `user/assets/` or an absolute path;
+no logo is bundled with the skill; set `iso17025_logo_file` to use yours) and
 `iso17025_logo_width` (default `4.2cm`). It expands to nothing when
 `accreditation.show_logo` is false; templates must use this token instead of a
 direct `\includegraphics` of the logo.

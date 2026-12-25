@@ -281,3 +281,54 @@ def profile_table_columns_ok(columns, terms):
     if numbers != set(range(1, len(numbers) + 1)):
         return False, "profile table repeat columns must be numbered from 1"
     return True, ""
+
+
+_UNIT_INDEX = None
+
+
+def normalize_unit_text(value):
+    return re.sub(r"\s+", " ", str(value or "").strip().casefold())
+
+
+def unit_index():
+    global _UNIT_INDEX
+    if _UNIT_INDEX is not None:
+        return _UNIT_INDEX
+    registry = load_registry()
+    index = {}
+    for canonical, spec in (registry.get("units") or {}).items():
+        for alias in [canonical] + list(spec.get("aliases") or []):
+            key = normalize_unit_text(alias)
+            if key in index and index[key] != canonical:
+                raise ValueError(
+                    f"unit alias {alias!r} maps to both {index[key]!r} and {canonical!r}"
+                )
+            index[key] = canonical
+    _UNIT_INDEX = index
+    return index
+
+
+def unit_spec(value):
+    canonical = unit_index().get(normalize_unit_text(value))
+    if canonical is None:
+        return None, None
+    return canonical, load_registry()["units"][canonical]
+
+
+def units_same(left, right):
+    lc, _ = unit_spec(left)
+    rc, _ = unit_spec(right)
+    if lc is not None and rc is not None:
+        return lc == rc
+    return normalize_unit_text(left) == normalize_unit_text(right)
+
+
+def derive_affine(from_unit, to_unit):
+    """Return (factor, offset) for same-dimension known units, else None."""
+    _cf, sf = unit_spec(from_unit)
+    _ct, st = unit_spec(to_unit)
+    if not sf or not st or sf.get("dimension") != st.get("dimension"):
+        return None
+    factor = float(sf["scale"]) / float(st["scale"])
+    offset = (float(sf["offset"]) - float(st["offset"])) / float(st["scale"])
+    return factor, offset

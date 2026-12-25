@@ -743,38 +743,38 @@ def escape_leftover_tokens(text):
 
 
 def _resolve_logo_asset(logo_file):
-    """Resolve a logo filename to the assets folder (or explicit absolute path)."""
+    """Resolve a user logo in user/assets/ or an absolute path."""
     raw = str(logo_file or "").strip()
     if not raw:
-        raw = "logo_iso17025.png"
+        return None, None
     if os.path.isabs(raw) and os.path.isfile(raw):
         return os.path.abspath(raw), "absolute"
-    asset_path = os.path.join(ROOT, "assets", os.path.basename(raw))
-    if os.path.isfile(asset_path):
-        return os.path.abspath(asset_path), "assets"
+    base = os.path.basename(raw)
+    user_asset = os.path.join(ROOT, "user", "assets", base)
+    if os.path.isfile(user_asset):
+        return os.path.abspath(user_asset), "user/assets"
     return None, None
 
 
 def prepare_logo(text, template_path, result, data):
     """Build the ``{{LOGO}}`` value from the asset folder.
 
-    The logo asset is resolved from ``assets/`` (default
-    ``assets/logo_iso17025.png``; override with ``logo_file`` or
-    ``lab.logo_file``).  When ``accreditation.show_logo`` is true the
-    placeholder expands to ``\\includegraphics[width=<logo_width>]{<asset>}``
-    and the asset is copied into the compile work directory.  Otherwise the
-    placeholder expands to an empty string.
+    The logo is user-supplied in ``user/assets/`` (or an absolute path), set
+    with ``iso17025_logo_file`` or ``lab.accreditation.logo_file``. No logo is
+    shipped with the skill. When ``accreditation.show_logo`` is true (CMC scope
+    covers more than 50% of points) and the asset exists, the token expands to
+    ``\\includegraphics[width=<logo_width>]{<asset>}``; otherwise it is empty.
     """
     accreditation = result.get("accreditation") or {}
     lab_accred = (data.get("lab") or {}).get("accreditation")
     if not isinstance(lab_accred, dict):
         lab_accred = {}
     raw_logo = str(
-        accreditation.get("logo_file")
-        or data.get("iso17025_logo_file")
+        data.get("iso17025_logo_file")
+        or accreditation.get("logo_file")
         or lab_accred.get("logo_file")
-        or "logo_iso17025.png"
-    )
+        or ""
+    ).strip()
     show_logo = bool(accreditation.get("show_logo"))
     logo_base = os.path.basename(raw_logo).lower()
     logo_path, logo_source = _resolve_logo_asset(raw_logo)
@@ -783,6 +783,7 @@ def prepare_logo(text, template_path, result, data):
     )
     info = {
         "logo_file": logo_base,
+        "logo_configured": bool(raw_logo),
         "logo_source": logo_source,
         "logo_token": uses_logo_token,
         "show_logo": show_logo,
@@ -1241,9 +1242,10 @@ def render_multi(args, data, result, common, sections, pdf_path):
     )
     warnings = []
     logo_info = rendered["logo"]
-    if logo_info.get("logo_token") and logo_info["show_logo"] and not logo_info["logo_found"]:
+    if (logo_info.get("logo_token") and logo_info["show_logo"]
+            and logo_info.get("logo_configured") and not logo_info["logo_found"]):
         warnings.append(
-            f"Logo asset {logo_info['logo_file']!r} not found in assets/; "
+            f"Logo asset {logo_info['logo_file']!r} not found in user/assets/; "
             "the {{ISO17025_LOGO}} placeholder was left empty."
         )
     if not expanded and len(sections) > 1:
@@ -1395,9 +1397,10 @@ def main():
     prefix = "S1_" if expanded else ""
     warnings = []
     logo_info = rendered["logo"]
-    if logo_info.get("logo_token") and logo_info["show_logo"] and not logo_info["logo_found"]:
+    if (logo_info.get("logo_token") and logo_info["show_logo"]
+            and logo_info.get("logo_configured") and not logo_info["logo_found"]):
         warnings.append(
-            f"Logo asset {logo_info['logo_file']!r} not found in assets/; "
+            f"Logo asset {logo_info['logo_file']!r} not found in user/assets/; "
             "the {{ISO17025_LOGO}} placeholder was left empty."
         )
     template_tokens = rendered["template_tokens"]

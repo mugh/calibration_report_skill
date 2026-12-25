@@ -48,7 +48,9 @@ line numbers.
 - `scripts/run.py`: one-command pipeline (and `--convert`).
 
 `CORE_RUNTIME_FILES` in `compute.py` lists files hashed by `release.lock.json`.
-Add new core runtime files there (terms, local naming, engine, run.py).
+Add new core runtime files there (terms registry, engine, run.py). User files
+under `user/` (local naming, templates, profiles, standards source) are never
+hashed by the core release lock.
 
 ## Templates
 
@@ -122,7 +124,7 @@ command with the authorized human's name:
 profiles and templates (requiring valid locks), then records `release.lock.json`.
 `user/` contents are never hashed by the core release lock.
 Bump `VERSION` when releasing a new core package and rebuild
-`laporan-kalibrasi.zip`.
+`calibration-report-skill.zip`.
 
 ## Verification checklist
 
@@ -134,11 +136,11 @@ Bump `VERSION` when releasing a new core package and rebuild
 - `python scripts/compute.py <input> -o <result>`: `ok` true; component missing
   or unknown fields block with component/field names; CMC floor applies without
   conversion and is skipped with warning when conversion active.
-- `python scripts/preflight.py --input ... --result ...` passes for bundled
+- `python scripts/preflight.py --input ... --result ...` passes for user
   templates with complete input.
 - `python scripts/render.py` and `calc.py` produce PDFs; QA with `pdfinfo`,
   `pdffonts`, `pdftotext -layout`; `leftover_tokens` empty.
-- `python scripts/profile_check.py time`, `template.py check <id>` pass after
+- `python scripts/profile_check.py <name>`, `template.py check <id>` pass after
   human re-lock (or with development flags during development).
 - `user/` is user-owned configuration: never hash it in `release.lock.json`,
   profile/template locks, or include real user files in package zips (ship only

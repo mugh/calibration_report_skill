@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Template registry CLI for laporan-kalibrasi.
+"""Template registry CLI for calibration-report-skill.
 
 Subcommands:
     list    [--profile PROFILE]
@@ -149,7 +149,7 @@ def cmd_sync(args):
         _check_profile_exists(args.profile)
     ids = args.ids or None
     if args.all:
-        ids = list_registry_ids()
+        ids = registry.list_registry_ids()
         if args.profile:
             ids = [
                 tid for tid in ids
@@ -176,7 +176,7 @@ def cmd_sync(args):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Manage laporan-kalibrasi template registry."
+        description="Manage calibration-report-skill template registry."
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

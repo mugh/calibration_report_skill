@@ -1222,7 +1222,7 @@ def generic_template(profile, variant="default"):
     )
     source = (
         "% kalibrasi-template: id=NEW_ID profile=" + profile + " variant=" + variant + "\n"
-        "% Generated starter template for laporan-kalibrasi.\n"
+        "% Generated starter template for calibration-report-skill.\n"
         "\\documentclass[10pt,a4paper]{article}\n"
         "\\usepackage[a4paper,top=1.6cm,bottom=1.5cm,left=1.6cm,right=1.6cm]{geometry}\n"
         "\\usepackage[T1]{fontenc}\n"

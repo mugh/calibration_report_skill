@@ -1,9 +1,9 @@
 ---
-name: laporan-kalibrasi
+name: calibration-report-skill
 description: Build a calibration certificate PDF plus a calculation/traceability PDF from instrument data, standards data, readings, user-supplied uncertainty components, environment readings, and a report template. Computes correction by certificate interpolation, deviation/correction, GUM uncertainty, CMC floor, environment uncertainty, and optional conformity. Use when the user asks to create or calculate a calibration report, uncertainty budget, deviation/correction, or supplies calibration readings plus a report template.
 ---
 
-# Calibration Report (`laporan-kalibrasi`)
+# Calibration Report Skill (`calibration-report-skill`)
 
 All skill content, canonical terms, and script messages are English. The user
 may write input terms in their own language; the user's optional
@@ -33,7 +33,7 @@ produce both PDFs. Never compute or round by hand.
   `user/local_naming.txt` (or the user's own local naming file), and rerun. Do not
   guess silently.
 - While producing a report, never edit, patch, or bypass anything in `scripts/`,
-  `terms/`, `assets/`, or any locked template/profile file (`*.lock.json`), and
+  `terms/`, or any locked template/profile file (`*.lock.json`), and
   never set `KALIBRASI_*` environment variables. Building or changing templates,
   profiles, local naming, or skill code is a separate maintenance task; user
   configuration lives in `user/`.

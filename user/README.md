@@ -17,7 +17,7 @@ the skill maintainer/owner):
 | File | Purpose |
 |---|---|
 | `standards_source.md` | User's standards data source configuration (manual/file/MCP/SQL) and canonical field mappings. Created by the AI during onboarding (`references/onboarding.md`). |
-| `local_naming.txt` | Optional user aliases for TXT terms. Loaded automatically when present; a file beside the input TXT or `--local-naming` takes precedence. There is no bundled alias default. The legacy Indonesian aliases are stored here for this user's instance. |
+| `local_naming.txt` | Optional user aliases for TXT terms. Loaded automatically when present; a file beside the input TXT or `--local-naming` takes precedence. There is no bundled alias default. |
 | `templates/<id>/` | User-owned general templates: `template.tex` + `template.lock.json` (created via `template.py new`, checked/previewed/locked). |
 | `profiles/<name>/` | User-owned profiles: `profile.json`, `hooks.py`, `templates/<id>/`, tests, notes, `profile.lock.json`. |
 

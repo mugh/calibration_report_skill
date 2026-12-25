@@ -1119,7 +1119,6 @@ CORE_RUNTIME_FILES = (
     "scripts/run.py",
     "scripts/template.py",
     "scripts/template_registry.py",
-    "assets/logo_iso17025.png",
 )
 
 
@@ -1150,7 +1149,7 @@ def software_version():
                         commit += "-dirty"
         except (OSError, subprocess.SubprocessError):
             commit = None
-    return {"name": "calibration_report_skill", "version": version, "commit": commit}
+    return {"name": "calibration-report-skill", "version": version, "commit": commit}
 
 
 def sha256_file(path):
@@ -1536,7 +1535,7 @@ def _complete_profile_result(manifest, data, draft, pre_warnings):
     logo_file = str(
         data.get("iso17025_logo_file")
         or accred.get("logo_file")
-        or "logo_iso17025.png"
+        or ""
     )
     accreditation = {
         "logo_file": logo_file,
@@ -1700,7 +1699,7 @@ def compute(data):
     total_points = len(all_points)
     in_scope_points = sum(1 for point in all_points if point.get("in_scope"))
     scope_ratio = in_scope_points / total_points if total_points else 0.0
-    logo_file = str(data.get("iso17025_logo_file") or "logo_iso17025.png")
+    logo_file = str(data.get("iso17025_logo_file") or "")
     accreditation = {
         "logo_file": logo_file,
         "total_points": total_points,

@@ -265,7 +265,7 @@
       "tokens": [
         "ISO17025_LOGO"
       ],
-      "description": "Accreditation logo asset file under assets/."
+      "description": "User logo file under user/assets/ (or absolute path)."
     },
     "iso17025_logo_width": {
       "kind": "text",

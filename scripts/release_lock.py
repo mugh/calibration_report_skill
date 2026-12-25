@@ -102,7 +102,7 @@ def main():
             raise SystemExit(f"Core runtime file missing: {rel}")
         files[rel] = compute.sha256_file(full)
     lock = {
-        "name": "calibration_report_skill",
+        "name": "calibration-report-skill",
         "version": version,
         "approved_by": args.approver,
         "approved_at": args.date,

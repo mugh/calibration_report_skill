@@ -1,19 +1,21 @@
 {
-  "name": "calibration_report_skill",
+  "name": "calibration-report-skill",
   "version": "0.8.0",
   "approved_by": "Mughni Yumashar",
-  "approved_at": "2026-12-21",
-  "note": "Generic txt_input profile extension, multi-section profile row groups, time TXT and count_down support",
+  "approved_at": "2026-12-25",
+  "note": "",
   "files": {
     "VERSION": "a66780da23103beaf12432b418508966b31a2a3a787f9468a5b6cdaa8667c1ef",
-    "scripts/compute.py": "e2a97398dbef0c3cec3ec76683c3b4bb5402c0c0935b5bced0c30c405a96e365",
-    "scripts/render.py": "4f82770cb01768a59c78c6e56e4b61d877aa1eaa63b77cd925523f4c4bca03c2",
-    "scripts/calc.py": "00e2597e35ef5e523e1a13e2bca55c5dc8b4af802daa9651ccb0c28b601d636c",
-    "scripts/preflight.py": "795dc5f9d5b069ddd72f213f041313f8aef21f66933e070b0ca4a03dc5f9c4b5",
-    "scripts/txt_input.py": "e3053aaacc1cfdf47f6e49983f3daa5a5b343fedb546c8bcc6b684adb2b6ee76",
-    "scripts/template.py": "4ab067676d9da2d874cac75f8fbee54147d4729c28add7ba66a2eba93a7775ca",
-    "scripts/template_registry.py": "6069a9b6f8db4f789a1b2abb491bcca552c05ae4ee4093848f5419ed0ec2da06",
-    "assets/base_template.tex": "6951695c136d24414f3357fe18ac3f58a10a15141f2db782482a65b042c2e4b3",
-    "assets/logo_iso17025.png": "f08d40fcebd50ed24fa3ba9b3c31a8d2917383fa5ebbc20de7b5e15acdde6030"
+    "terms/core.json": "7fd7a25a199944e7af5a55cba5ab0058b9ba8db8cc7886cd51df23492a5887cf",
+    "scripts/terms.py": "1cb3c2925d07d3d2d559b3f095b796487ce04feb7515795ca4aaa8f04f35a480",
+    "scripts/engine.py": "143dfbbe591d1d9a6dbae93a33b1a029f3a7515a4e49de158879f48c1680e527",
+    "scripts/compute.py": "d58ac7434c70cbbb77ba076dd9f32413678100232c6cd92bfab4bcb926ca03e4",
+    "scripts/render.py": "6a36bfbc6435eb59969b295b3ab4b6bcefc759f820d9107dd6d8b89f015a8cf8",
+    "scripts/calc.py": "0676bab67d4c82fab3d03ad9d1858cb620b2d044ac2b132d7a3665a39633886f",
+    "scripts/preflight.py": "ecb6663eba67760dea64c5479b7d168ad69fb1fc55e60927ecd0c0ed3c00e218",
+    "scripts/txt_input.py": "a03c1e752cf5185dc3a6271e36dacba26d6c334a908e1846dc766ac116cc3fec",
+    "scripts/run.py": "8ea835a181b39ad7736eb89385ba1a964441cd0baa6e42bd3bd82f41ca6fc75f",
+    "scripts/template.py": "627979bc986d93732ba6c7ebcbcb4389825063c85147f7df016bd8b0f1eefdce",
+    "scripts/template_registry.py": "36d82df5ec49a3b20e985a798f5a20ba950510696e2cbb0c9f4dd1515e99eeef"
   }
 }

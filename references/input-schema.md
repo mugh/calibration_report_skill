@@ -25,7 +25,7 @@ is accepted directly. All field names are English and come from
 | `unit`, `quantity`, `input_type`, `result_mode`, `correction_method` | scalar | Result mode `deviation`/`correction`; correction method `linear`/`nearest`. |
 | `certificate_number` | string | Report certificate number supplied by the user. |
 | `additional_reference`, `footnote`, `barometer`, `gravitation` | string | Report text/display values. |
-| `iso17025_logo_file`, `iso17025_logo_width` | string | Accreditation logo asset and LaTeX width. |
+| `iso17025_logo_file`, `iso17025_logo_width` | string | User-supplied logo file in `user/assets/` (or absolute path; no logo ships with the skill) and LaTeX width (default `4.2cm`). |
 | `lab` | object | `procedure`, `accreditation`. |
 | `options` | object | `skip_blocked_points` (bool). |
 

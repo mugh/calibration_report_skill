@@ -38,7 +38,7 @@ SCALAR_HINTS = {
     for token, description in _REGISTRY["tokens"]["scalars"].items()
 }
 SCALAR_HINTS.update({
-    "ISO17025_LOGO": "accreditation logo asset (assets/logo_iso17025.png or input iso17025_logo_file)",
+    "ISO17025_LOGO": "user logo in user/assets/<file> (set input iso17025_logo_file); no logo is bundled",
 })
 
 ROW_SUFFIX_HINTS = {

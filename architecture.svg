@@ -102,7 +102,7 @@
   <rect class="box-gov" x="40" y="545" width="500" height="255"/>
   <text class="h" x="56" y="568">Governance · core locked by skill maintainer; user templates/profiles locked by user/lab</text>
   <text class="mono" x="56" y="592">release.lock.json</text>
-  <text class="t" x="56" y="609">core engine: approved/locked by skill maintainer/owner; verified by compute/render/calc</text>
+  <text class="t" x="56" y="609">core engine: approved/locked by maintainer/owner; verified by compute/render/calc</text>
   <text class="mono" x="56" y="635">template.lock.json</text>
   <text class="t" x="56" y="652">per user template; approved/locked by the user/lab reviewer</text>
   <text class="t" x="56" y="669">template.py: new → check → preview → sync --approver "&lt;human&gt;"</text>
@@ -126,7 +126,7 @@
   <text class="t" x="586" y="744">standards-data · standards-sources · onboarding · writing-local-naming ·</text>
   <text class="t" x="586" y="761">writing-profile · writing-template · txt-format · input-schema · placeholders ·</text>
   <text class="t" x="586" y="778">worked-example · rules · maintainer</text>
-  <text class="t" x="586" y="798">Package: SKILL.md · references/ · scripts/ · terms/core.json · assets/logo · examples/standards-db/schema.sql · user README + examples (no user data, no templates/profiles)</text>
+  <text class="t" x="586" y="798">Package: SKILL.md · references/ · scripts/ · terms/core.json · examples/standards-db/schema.sql · user README + examples (no user data, templates, profiles, or logos)</text>
 
   <!-- Legend -->
   <path class="arrow" d="M 400 640 L 566 640"/>
