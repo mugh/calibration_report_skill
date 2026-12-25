@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Template registry: token/marker checks, locks, previews.
 
-A registered template lives at ``templates/<id>/template.tex`` next to
-``template.lock.json``.  Template locks are separate from
+A registered general template lives at ``user/templates/<id>/template.tex``;
+a profile template lives at ``user/profiles/<name>/templates/<id>/template.tex``.
+Each template sits next to ``template.lock.json``.  Template locks are separate from
 ``profile.lock.json`` and the core ``release.lock.json``. Production rendering
 requires a matching template lock; development modes
 (``KALIBRASI_TEMPLATE_DEV=1`` or ``KALIBRASI_DEV=1``) bypass the gate.
@@ -20,11 +21,12 @@ import subprocess
 import sys
 import tempfile
 
+import terms
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-TEMPLATES_DIR = os.path.join(ROOT, "templates")
-BASE_TEMPLATE = os.path.join(ROOT, "assets", "base_template.tex")
-PROFILES_DIR = os.path.join(ROOT, "profiles")
+TEMPLATES_DIR = os.path.join(ROOT, "user", "templates")
+PROFILES_DIR = os.path.join(ROOT, "user", "profiles")
 CACHE_DIR = os.path.join(ROOT, "cache", "preview")
 TEMPLATE_FILE = "template.tex"
 LOCK_FILE = "template.lock.json"
@@ -33,32 +35,17 @@ META_RE = re.compile(r"^%\s*kalibrasi-template:\s*(.*)$", re.M)
 MARKER_RE = re.compile(r"\[\[([^\[\]\n]*)\]\]")
 TOKEN_RE = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
 ANY_TOKEN_RE = re.compile(r"\{\{([^{}\n]*)\}\}")
-RAW_ROW_RE = re.compile(r"^(?:S(?:10|[1-9])|U(?:10|[1-9])|RAW(?:10|[1-9]))$")
 
-CORE_SCALARS = {
-    "NOMET", "NAMA", "MEREK", "RANGE", "SETPOINT", "SN", "TIPE", "RESOLUSI",
-    "REFERENSI", "ADDITIONAL_REFERENCE", "REFERENSI_TAMBAHAN", "ALAMAT",
-    "PELANGGAN", "LOKASI", "TGL_TERIMA", "TGL_KAL", "TEKNISI", "APPROVER",
-    "BESARAN", "INPUT_TYPE", "UNIT", "RESULT_LABEL", "SUHU", "RH", "SUHU_RAW",
-    "SUHU_MEAN", "SUHU_U", "SUHU_UNIT", "SUHU_N", "SUHU_RES", "ENV_TEMP_RAW",
-    "ENV_TEMP_MEAN", "ENV_TEMP_U", "ENV_TEMP_UNIT", "ENV_TEMP_N", "ENV_TEMP_RES",
-    "RH_RAW", "RH_MEAN", "RH_U", "RH_UNIT", "RH_N", "RH_RES", "ENV_RH_RAW",
-    "ENV_RH_MEAN", "ENV_RH_U", "ENV_RH_UNIT", "ENV_RH_N", "ENV_RH_RES",
-    "BARO", "GRAV", "INSTRUMEN", "INSTRUMEN_KOREKSI", "INSTRUMEN_ENV",
-    "STD_LIST", "PROSEDUR", "TOLERANSI", "CONFORMITY", "RULE", "FOOTNOTE",
-    "SCOPE_NOTE", "ACCREDITATION_NOTE", "DOC_NO", "CERT_NO", "NO_CERT",
-    "UUT_NO_CERT", "STD_NO_CERT", "LOGO",
-}
-CORE_ROW_SUFFIXES = {
-    "NO", "SP", "MARK", "IN_SCOPE", "STD", "UUT", "CORR", "CSTD", "RES",
-    "PCTERR", "PCTERR_SP", "PCTERR_STD", "PCTERR_UUT", "PCTRES",
-    "PCTRES_SP", "PCTRES_STD", "PCTRES_UUT", "UNC", "TOL", "RESO",
-    "STD_RAW", "UUT_RAW", "RAW_SIDE", "RAW_COUNT", "RAW_MEAN", "RAW_UNIT",
-}
-SECTION_EXTRA = {
-    "ID", "LABEL", "QUANTITY", "UNIT", "STD_UNIT", "NO", "COUNT",
-    "RESULT_MODE",
-}
+_CORE_TERMS = terms.core_tokens()
+CORE_SCALARS = _CORE_TERMS["scalars"]
+CORE_ROW_SUFFIXES = _CORE_TERMS["row_fields"]
+SECTION_EXTRA = _CORE_TERMS["section_fields"]
+RAW_SLOT_GROUPS = _CORE_TERMS["raw_slot_groups"]
+RAW_ROW_RE = re.compile(
+    r"^(?:"
+    + "|".join(re.escape(name) for name in sorted(RAW_SLOT_GROUPS))
+    + r")_(?:10|[1-9])$"
+)
 
 
 def software_version():
@@ -115,7 +102,7 @@ def profile_spec(profile):
     scalars = set()
     row_groups = {}
     if manifest:
-        tokens = manifest.get("tokens") or {}
+        tokens = (manifest.get("terms") or {}).get("tokens") or {}
         scalars = set((tokens.get("scalars") or {}).keys())
         for prefix, spec in (tokens.get("row_groups") or {}).items():
             row_groups[str(prefix)] = [str(f) for f in ((spec or {}).get("fields") or [])]
@@ -181,9 +168,11 @@ def token_kind(token, spec):
 def known_token_names(spec):
     names = set(CORE_SCALARS) | set(SECTION_EXTRA) | set(spec["scalars"])
     names.update("R1_" + suffix for suffix in CORE_ROW_SUFFIXES)
-    names.update({"R1_S1", "R1_U1", "R1_RAW1"})
-    for prefix in spec["row_groups"]:
-        names.add(f"{prefix}1_SP")
+    for group, count in RAW_SLOT_GROUPS.items():
+        names.update(f"R1_{group}_{slot}" for slot in range(1, int(count) + 1))
+    for prefix, fields in spec["row_groups"].items():
+        sample = fields[0] if fields else "FIELD"
+        names.add(f"{prefix}1_{sample}")
     return sorted(names)
 
 
@@ -199,34 +188,68 @@ def parse_meta_comment(source):
     return result
 
 
+def _rel_parts(path):
+    rel = os.path.relpath(os.path.abspath(path), ROOT)
+    return rel.replace("\\", "/").split("/")
+
+
 def registry_id(template_path):
     path = os.path.abspath(str(template_path))
-    if os.path.normcase(path) == os.path.normcase(os.path.abspath(BASE_TEMPLATE)):
-        return "base"
-    parent = os.path.dirname(path)
+    parts = _rel_parts(path)
+    if os.path.basename(path) != TEMPLATE_FILE:
+        return None
     if (
-        os.path.normcase(os.path.dirname(parent))
-        == os.path.normcase(os.path.abspath(TEMPLATES_DIR))
-        and os.path.basename(path) == TEMPLATE_FILE
+        len(parts) == 4
+        and parts[0] == "user"
+        and parts[1] == "templates"
     ):
-        return os.path.basename(parent)
+        return parts[2]
+    if (
+        len(parts) == 6
+        and parts[0] == "user"
+        and parts[1] == "profiles"
+        and parts[3] == "templates"
+    ):
+        return parts[4]
     return None
 
 
-def registry_template(tid):
+def registry_candidates(tid):
+    paths = [os.path.join(TEMPLATES_DIR, tid, TEMPLATE_FILE)]
+    if os.path.isdir(PROFILES_DIR):
+        for name in sorted(os.listdir(PROFILES_DIR)):
+            candidate = os.path.join(
+                PROFILES_DIR, name, "templates", tid, TEMPLATE_FILE
+            )
+            if os.path.isfile(candidate):
+                paths.append(candidate)
+    return paths
+
+
+def registry_template(tid, profile=None):
+    if profile and profile != "general":
+        candidate = os.path.join(
+            PROFILES_DIR, profile, "templates", tid, TEMPLATE_FILE
+        )
+        if os.path.isfile(candidate):
+            return candidate
+    for candidate in registry_candidates(tid):
+        if os.path.isfile(candidate):
+            return candidate
     return os.path.join(TEMPLATES_DIR, tid, TEMPLATE_FILE)
 
 
-def registry_lock_path(tid):
-    return os.path.join(TEMPLATES_DIR, tid, LOCK_FILE)
+def registry_lock_path(tid, template_path=None):
+    if template_path:
+        return os.path.join(os.path.dirname(os.path.abspath(template_path)), LOCK_FILE)
+    path = registry_template(tid)
+    return os.path.join(os.path.dirname(path), LOCK_FILE)
 
 
-def resolve_template_ref(ref):
-    if ref == "base":
-        return os.path.abspath(BASE_TEMPLATE)
+def resolve_template_ref(ref, profile=None):
     if os.path.isfile(ref):
         return os.path.abspath(ref)
-    candidate = registry_template(ref)
+    candidate = registry_template(ref, profile=profile)
     if os.path.isfile(candidate):
         return os.path.abspath(candidate)
     raise SystemExit(f"Template not found: {ref}")
@@ -242,7 +265,12 @@ def profile_templates_spec(profile):
 def default_template_id(profile, presentation=None):
     """Return the manifest default template id for a profile."""
     if not profile or profile == "general":
-        return "base"
+        raise SystemExit(
+            "No template selected for the general profile. Pass `template: <id>` "
+            "in the input or `--template <id>`. Available templates are listed "
+            "by `python scripts/template.py list`; run onboarding / "
+            "references/writing-template.md to create one in user/templates."
+        )
     spec = profile_templates_spec(profile)
     if isinstance(spec, str) and spec:
         return spec
@@ -261,7 +289,7 @@ def default_template_id(profile, presentation=None):
             return str(default)
     raise SystemExit(
         f"Profile {profile!r} has no default template registered in "
-        f"profiles/{profile}/profile.json (templates.default); "
+        f"user/profiles/{profile}/profile.json (templates.default); "
         "pass --template <id>."
     )
 
@@ -278,9 +306,9 @@ def runtime_template_ref(profile, requested=None, data_template=None,
 
 def read_lock(template_path):
     tid = registry_id(template_path)
-    if tid in (None, "base"):
+    if tid is None:
         return None
-    path = registry_lock_path(tid)
+    path = registry_lock_path(tid, template_path)
     if not os.path.isfile(path):
         return None
     try:
@@ -326,12 +354,24 @@ def template_variant(template_path, override=None):
 
 
 def list_registry_ids():
-    if not os.path.isdir(TEMPLATES_DIR):
-        return []
     ids = []
-    for name in sorted(os.listdir(TEMPLATES_DIR)):
-        if TEMPLATE_ID_RE.fullmatch(name) and os.path.isfile(registry_template(name)):
-            ids.append(name)
+    if os.path.isdir(TEMPLATES_DIR):
+        for name in sorted(os.listdir(TEMPLATES_DIR)):
+            if TEMPLATE_ID_RE.fullmatch(name) and os.path.isfile(
+                os.path.join(TEMPLATES_DIR, name, TEMPLATE_FILE)
+            ):
+                ids.append(name)
+    if os.path.isdir(PROFILES_DIR):
+        for profile in sorted(os.listdir(PROFILES_DIR)):
+            tpl_root = os.path.join(PROFILES_DIR, profile, "templates")
+            if not os.path.isdir(tpl_root):
+                continue
+            for name in sorted(os.listdir(tpl_root)):
+                if TEMPLATE_ID_RE.fullmatch(name) and os.path.isfile(
+                    os.path.join(tpl_root, name, TEMPLATE_FILE)
+                ):
+                    if name not in ids:
+                        ids.append(name)
     return ids
 
 
@@ -346,25 +386,13 @@ def verify_template(template_path, profile=None):
     if not path.lower().endswith(".tex"):
         return False, f"template must be a .tex file: {path}"
     tid = registry_id(path)
-    if tid == "base":
-        if profile == "general":
-            return True, {"builtin": True, "id": "base", "profile": "general"}
-        if dev_mode():
-            return True, {
-                "dev": True, "builtin": True, "id": "base",
-                "profile": profile, "warning": "base template is for general profile",
-            }
-        return False, (
-            "The built-in base template belongs to profile 'general'. "
-            "Register a profile template with `python scripts/template.py new "
-            f"<id> --profile {profile}`."
-        )
     if tid is None:
         if dev_mode():
             return True, {"dev": True, "registered": False, "profile": profile}
         return False, (
-            "Template is not registered in the template registry. Register and "
-            "lock it with `python scripts/template.py new <id> --profile "
+            "Template is not registered in the template registry "
+            "(user/templates or user/profiles). Register and lock it with "
+            "`python scripts/template.py new <id> --profile "
             f"{profile}` then `python scripts/template.py sync <id> --approver "
             '"<name>"`. Development only: KALIBRASI_TEMPLATE_DEV=1.'
         )
@@ -442,9 +470,9 @@ def _as_multisection(data):
         return copy.deepcopy(data)
     out = copy.deepcopy(data)
     sec = {}
-    for key in ("id", "label", "quantity", "unit", "resolusi", "input_type",
+    for key in ("id", "label", "quantity", "unit", "resolution", "input_type",
                 "range", "result_mode", "correction_method", "conversion",
-                "components", "cmc", "conformity", "tolerance", "footnote"):
+                "components", "cmc", "conformity", "footnote"):
         if key in out:
             sec[key] = copy.deepcopy(out.pop(key))
     if "points" in out:
@@ -839,7 +867,7 @@ def check_template_file(template_path, profile=None, variant=None,
     issues.extend(marker_issues)
 
     lock = read_lock(template_path)
-    if tid not in (None, "base"):
+    if tid is not None:
         if lock is None:
             report["locked"] = False
             warnings.append({
@@ -989,7 +1017,7 @@ def write_template_lock(template_path, profile=None, variant=None,
                         approver=None, date=None, note=""):
     path = os.path.abspath(str(template_path))
     tid = registry_id(path)
-    if tid in (None, "base"):
+    if tid is None:
         raise SystemExit("Cannot lock a non-registry template.")
     profile = template_profile(path, profile)
     variant = template_variant(path, variant)
@@ -1014,7 +1042,7 @@ def write_template_lock(template_path, profile=None, variant=None,
         "approved_at": date or datetime.date.today().isoformat(),
         "note": note,
     }
-    lock_path = registry_lock_path(tid)
+    lock_path = registry_lock_path(tid, path)
     with open(lock_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(lock, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
@@ -1025,23 +1053,6 @@ def write_template_lock(template_path, profile=None, variant=None,
 
 def list_templates(profile=None):
     entries = []
-    base_entry = {
-        "id": "base",
-        "profile": "general",
-        "variant": "default",
-        "type": "built-in",
-        "path": os.path.abspath(BASE_TEMPLATE),
-        "status": "locked",
-        "locked": True,
-    }
-    if not profile or profile == "general":
-        try:
-            import render as render_mod
-            source = render_mod.load_template(BASE_TEMPLATE)
-            base_entry["token_count"] = len(set(TOKEN_RE.findall(source)))
-        except Exception:
-            pass
-        entries.append(base_entry)
     for tid in list_registry_ids():
         path = registry_template(tid)
         meta_profile = template_profile(path)
@@ -1102,7 +1113,7 @@ def show_template(ref):
         "variant": variant,
         "path": path,
         "template_sha256": sha256_file(path) if os.path.isfile(path) else None,
-        "lock": read_lock(path) if tid not in (None, "base") else None,
+        "lock": read_lock(path) if tid is not None else None,
         "tokens": [],
         "markers": {},
         "verification": None,
@@ -1186,16 +1197,16 @@ def generic_template(profile, variant="default"):
         if profile_rows:
             profile_block += "\n".join(profile_rows) + "\n"
     core_scalars = [
-        ("Instrument", "NAMA", "Nomet", "NOMET"),
-        ("Manufacture", "MEREK", "Type", "TIPE"),
-        ("Serial no.", "SN", "Range", "RANGE"),
-        ("Resolution", "RESOLUSI", "Cal. date", "TGL_KAL"),
-        ("Received", "TGL_TERIMA", "Location", "LOKASI"),
-        ("User", "PELANGGAN", "Address", "ALAMAT"),
-        ("Technician", "TEKNISI", "Approver", "APPROVER"),
-        ("Reference", "REFERENSI", "Add. ref.", "ADDITIONAL_REFERENCE"),
-        ("Cert. no.", "CERT_NO", "UUT cert no.", "UUT_NO_CERT"),
-        ("Standards", "STD_LIST", "Unit", "UNIT"),
+        ("Instrument", "INSTRUMENT_NAME", "Asset ID", "ASSET_ID"),
+        ("Manufacturer", "MANUFACTURER", "Type / Model", "MODEL"),
+        ("Serial no.", "SERIAL_NUMBER", "Range", "RANGE"),
+        ("Resolution", "RESOLUTION", "Cal. date", "CALIBRATION_DATE"),
+        ("Received", "RECEIVED_DATE", "Location", "CALIBRATION_LOCATION"),
+        ("Customer", "CUSTOMER", "Address", "ADDRESS"),
+        ("Technician", "TECHNICIAN", "Approver", "APPROVER"),
+        ("Reference", "REFERENCE", "Add. ref.", "ADDITIONAL_REFERENCE"),
+        ("Certificate no.", "CERTIFICATE_NUMBER", "Standard cert. nos.", "STANDARD_CERTIFICATE_NUMBERS"),
+        ("Standards", "STANDARD_LIST", "Unit", "UNIT"),
     ]
     core_rows = []
     for left_label, left, right_label, right in core_scalars:
@@ -1204,7 +1215,7 @@ def generic_template(profile, variant="default"):
             "}} & \\textbf{" + right_label + "} & {{" + right + "}} \\\\ \\hline"
         )
     core_rows.append(
-        "\\textbf{Procedure} & {{PROSEDUR}} & \\textbf{Tolerance} & {{TOLERANSI}} \\\\ \\hline"
+        "\\textbf{Procedure} & {{PROCEDURE}} & \\textbf{Tolerance} & {{TOLERANCE}} \\\\ \\hline"
     )
     core_rows.append(
         "\\textbf{Conformity} & {{CONFORMITY}} & \\textbf{Input type} & {{INPUT_TYPE}} \\\\ \\hline"
@@ -1225,7 +1236,7 @@ def generic_template(profile, variant="default"):
         "{\\centering\\Large\\bfseries CALIBRATION REPORT \\par}\n"
         "\\vspace{4pt}\n"
         "[[SECTION_BEGIN]]\n"
-        "{\\centering\\textbf{Section {{S1_NO}}: {{S1_LABEL}} "
+        "{\\centering\\textbf{Section {{S1_NUMBER}}: {{S1_LABEL}} "
         "({{S1_QUANTITY}}, {{S1_UNIT}})}\\par}\n"
         "\\vspace{3pt}\n"
         "\\begin{tabularx}{\\textwidth}{|p{3.8cm}|X|p{3.8cm}|X|}\n"
@@ -1237,13 +1248,13 @@ def generic_template(profile, variant="default"):
         "\\textbf{SP} & \\textbf{STD} & \\textbf{UUT} & "
         "\\textbf{CORR} & \\textbf{RESULT} & \\textbf{U} \\\\ \\hline\n"
         "[[ROWS_BEGIN]]\n"
-        "{{S1_R1_SP}} & {{S1_R1_STD}} & {{S1_R1_UUT}} & "
-        "{{S1_R1_CORR}} & {{S1_R1_RES}} & {{S1_R1_UNC}} \\\\ \\hline\n"
+        "{{S1_R1_SETPOINT}} & {{S1_R1_STANDARD}} & {{S1_R1_UUT}} & "
+        "{{S1_R1_CORRECTION}} & {{S1_R1_RESULT}} & {{S1_R1_UNCERTAINTY}} \\\\ \\hline\n"
         "[[ROWS_END]]\n"
         "\\end{tabularx}\n"
         "\\vspace{3pt}\n"
-        "{\\small \\textbf{Environment:} {{SUHU}} / {{RH}}; "
-        "\\textbf{Standards:} {{INSTRUMEN}}\\par}\n"
+        "{\\small \\textbf{Environment:} {{ENV_TEMPERATURE}} / {{ENV_HUMIDITY}}; "
+        "\\textbf{Standards:} {{INSTRUMENTS}}\\par}\n"
         "{\\small \\textbf{Result:} {{S1_CONFORMITY}}\\par}\n"
         "[[SECTION_END]]\n"
         + profile_block +
@@ -1254,15 +1265,18 @@ def generic_template(profile, variant="default"):
 
 def new_template(tid, profile="general", variant="default", blank=False,
                  from_path=None, force=False):
-    if not TEMPLATE_ID_RE.fullmatch(str(tid)) or tid in ("base",):
+    if not TEMPLATE_ID_RE.fullmatch(str(tid)):
         raise SystemExit(f"Invalid template id: {tid!r}")
-    folder = os.path.join(TEMPLATES_DIR, tid)
+    profile = profile or "general"
+    if profile == "general":
+        folder = os.path.join(TEMPLATES_DIR, tid)
+    else:
+        folder = os.path.join(PROFILES_DIR, profile, "templates", tid)
     path = os.path.join(folder, TEMPLATE_FILE)
     if os.path.exists(folder) and not force:
         raise SystemExit(
             f"Template {tid!r} already exists at {folder}; use --force to overwrite."
         )
-    profile = profile or "general"
     spec = profile_spec(profile)
     del spec
     os.makedirs(folder, exist_ok=True)
@@ -1296,39 +1310,19 @@ def new_template(tid, profile="general", variant="default", blank=False,
             "\\end{document}\n"
         )
     else:
-        profile_tpl_dir = os.path.join(PROFILES_DIR, profile, "templates")
-        source = None
-        if os.path.isdir(profile_tpl_dir):
-            names = sorted(
-                name for name in os.listdir(profile_tpl_dir)
-                if name.endswith(".tex")
+        if profile == "general":
+            raise SystemExit(
+                "template.py new for profile 'general' requires --from <file.tex> "
+                "or --blank; no built-in base template is shipped. Create a "
+                "general template from the user's sample via onboarding "
+                "(references/writing-template.md)."
             )
-            preferred = [name for name in names if variant.lower() in name.lower()]
-            pick = preferred[0] if preferred else (names[0] if names else None)
-            if pick:
-                with open(os.path.join(profile_tpl_dir, pick),
-                          encoding="utf-8-sig") as handle:
-                    source = handle.read()
-                source = META_RE.sub("", source).lstrip("\n")
-                source = (
-                    "% kalibrasi-template: id=" + tid + " profile=" + profile
-                    + " variant=" + variant + "\n" + source
-                )
-        if source is None:
-            if profile == "general":
-                with open(BASE_TEMPLATE, encoding="utf-8-sig") as handle:
-                    body = handle.read()
-                source = (
-                    "% kalibrasi-template: id=" + tid + " profile=general"
-                    + " variant=" + variant + "\n" + body
-                )
-            else:
-                source = generic_template(profile, variant).replace(
-                    "id=NEW_ID", "id=" + tid
-                )
+        source = generic_template(profile, variant).replace(
+            "id=NEW_ID", "id=" + tid
+        )
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(source)
-    lock_path = registry_lock_path(tid)
+    lock_path = registry_lock_path(tid, path)
     if os.path.isfile(lock_path):
         os.remove(lock_path)
     return {
@@ -1397,7 +1391,7 @@ def sync_templates(ids=None, profile=None, approver=None, date=None,
                 and lock.get("checker_version") == software_version()
             ):
                 report["lock"] = {
-                    "path": registry_lock_path(tid),
+                    "path": registry_lock_path(tid, path),
                     "approved_by": lock.get("approved_by"),
                     "approved_at": lock.get("approved_at"),
                     "unchanged": True,
@@ -1602,11 +1596,23 @@ def preview_profile(profile, force=False):
     entries = list_templates(profile)
     results = []
     for entry in entries:
-        if entry["id"] == "base" or entry["type"] == "built-in":
-            result = preview_template("base", profile="general", force=force)
-        else:
-            result = preview_template(entry["id"], force=force)
+        result = preview_template(entry["id"], force=force)
         results.append(result)
+    if not results:
+        return {
+            "ok": False,
+            "profile": profile,
+            "previews": [],
+            "issues": [{
+                "severity": "error",
+                "code": "no_templates",
+                "message": (
+                    f"No templates registered for profile {profile!r}. Create one "
+                    "in user/templates (general) or "
+                    "user/profiles/<name>/templates via writing-template.md."
+                ),
+            }],
+        }
     return {
         "ok": all(item.get("ok") for item in results),
         "profile": profile,

@@ -1,36 +1,46 @@
 ---
 name: laporan-kalibrasi
-description: Build a calibration report (laporan/sertifikat kalibrasi) as PDF, plus a calculation/traceability PDF, from instrument data, standard certificate data in the supabase-lab database, calibration readings, user-supplied uncertainty components, environment readings, and a report example. Computes correction by linear interpolation, deviation/correction, GUM uncertainty, CMC floor, environment uncertainty, and optional conformity. Use when the user says "buat laporan kalibrasi", "bikin sertifikat kalibrasi", "hitung ketidakpastian kalibrasi", "deviasi/koreksi", "report kalibrasi", or supplies calibration readings plus a report template.
+description: Build a calibration certificate PDF plus a calculation/traceability PDF from instrument data, standards data, readings, user-supplied uncertainty components, environment readings, and a report template. Computes correction by certificate interpolation, deviation/correction, GUM uncertainty, CMC floor, environment uncertainty, and optional conformity. Use when the user asks to create or calculate a calibration report, uncertainty budget, deviation/correction, or supplies calibration readings plus a report template.
 ---
 
 # Calibration Report (`laporan-kalibrasi`)
 
-The user supplies the instrument, readings, uncertainty components, environment
-data and (optionally) a report template, usually as a compact TXT file. The
-database supplies standard-certificate corrections and CMC. The scripts in this
-skill do all arithmetic and build both PDFs. Never compute or round by hand.
+All skill content, canonical terms, and script messages are English. The user
+may write input terms in their own language; the user's optional
+`user/local_naming.txt` (or `--local-naming` / a file beside the TXT) maps those
+terms to the canonical English registry in `terms/core.json`. There is no
+bundled alias default. The user supplies
+instrument, readings, uncertainty components, environment data, and optionally
+a template, usually as a compact TXT file. The scripts do all arithmetic and
+produce both PDFs. Never compute or round by hand.
 
 ## How to work (read first)
 
-- This file is the complete operating manual. Open a reference only at the step
-  that names it. Scripts, templates, profiles, locks and tests are runtime
-  assets: run them, do not read them.
-- The path is fixed: `txt_input.py` -> `compute.py` -> `preflight.py` ->
-  `render.py` -> `calc.py`. Each script prints JSON that says what to fix.
-- Data work is yours, and it happens inside the input TXT. Mapping database rows
-  to `std:`, `cmc:` and `env_*` keys, converting units, pairing CMC rows, and
-  turning the user's uncertainty table into `components:` are all done by
-  writing the values into the TXT, then re-running the pipeline. Do not create
-  `.py` helper scripts or intermediate converters.
-- While producing a report, never edit, patch or bypass anything in `scripts/`,
-  `templates/`, `profiles/`, `assets/` or any `*.lock.json`, and never set
-  `KALIBRASI_*` environment variables. (Building or changing templates,
-  profiles or skill code is a separate task: see "Maintenance tasks" below.)
-- If a script fails, a lock or template gate rejects something, or a blocker
-  remains that the user's data cannot resolve: stop, show the script's JSON
-  output, and ask the user. Do not read script source to find a workaround.
-- Run commands from this skill's folder with absolute paths for inputs and
-  outputs (`python scripts/compute.py ...`; `python3` if `python` is missing).
+- The pipeline is `run.py data.txt` (parse -> compute -> preflight -> render ->
+  calc), or the individual scripts in that order. Each script prints JSON that
+  says what to fix.
+- Data work happens inside the input TXT. Map database rows to canonical keys
+  (`standards:`, `cmc:`, `env_temperature:`, ...), convert units, pair CMC rows,
+  and write the user's uncertainty rows into `components:` as canonical fields.
+  Do not create helper Python scripts or intermediate converters.
+- Uncertainty components come from the user's document exactly as written:
+  `name`, `type`, `value`, `divisor`, `c`, `dof`, optional `domain` and
+  `standard`. Follow the user's document; do not correct their method. Ask only
+  when a field is missing, ambiguous, or cannot be mapped. If data is complete,
+  compute without asking for confirmation.
+- User terms: if `run.py --convert` (or `txt_input.py --convert`) reports
+  unknown terms, ask the user what each term means, add the confirmed alias to
+  `user/local_naming.txt` (or the user's own local naming file), and rerun. Do not
+  guess silently.
+- While producing a report, never edit, patch, or bypass anything in `scripts/`,
+  `terms/`, `assets/`, or any locked template/profile file (`*.lock.json`), and
+  never set `KALIBRASI_*` environment variables. Building or changing templates,
+  profiles, local naming, or skill code is a separate maintenance task; user
+  configuration lives in `user/`.
+- If a script fails, a lock/template gate rejects something, or a blocker
+  remains that the user's data cannot resolve: stop, show the JSON output, and
+  ask the user. Do not read script source for a workaround.
+- Run commands from the skill folder with absolute paths for inputs and outputs.
 
 ## Requirements
 
@@ -39,17 +49,18 @@ skill do all arithmetic and build both PDFs. Never compute or round by hand.
    fallback (automatic). If neither exists or compilation fails, no PDF is
    delivered: tell the user the engine is missing or show the LaTeX error.
 3. poppler utilities (`pdfinfo`, `pdftotext`, `pdffonts`) for QA.
-4. Standards database: the `supabase-lab` MCP server (project `data_standar_lab`).
-   If that tool is not available, do not look for alternatives: ask the user to
-   paste the standard data (certificate points, `cert_U`/`k`, drift, uniformity,
-   stability, due date) and the CMC table. Never invent corrections or CMC.
+4. Standards data source: configured by the user in `user/standards_source.md`
+   (manual values, export file, MCP server, or read-only SQL). The skill does
+   not require any specific database or MCP. If no source is configured, run
+   onboarding (`references/onboarding.md`) or ask the user for the data. Never
+   invent corrections, CMC, or due dates.
 
-## Non-negotiables (full text and numbering: `references/rules.md`)
+## Non-negotiables (full text: `references/rules.md`)
 
 - Never extrapolate a correction; a point outside the certificate range is
   blocked (rule 1). An expired or not-allowed standard stops the report (2).
-- Uncertainty components come from the user; add none of your own. If a value,
-  distribution, divisor or sensitivity coefficient is unclear, ask (3, 13).
+- Uncertainty components come from the user; add none of your own and do not
+  replace their divisor, sensitivity coefficient, or degrees of freedom (3, 13).
 - `U` has 2 significant figures; CMC floor only without unit conversion (4, 5).
 - Environment temperature/humidity are separate budgets, never added to `u_c` (6).
 - Conformity is optional; ask first. Without it, no PASS/FAIL anywhere (7).
@@ -57,174 +68,236 @@ skill do all arithmetic and build both PDFs. Never compute or round by hand.
   sheet (10). Unit conversion is explicit, never silent (11).
 - Never deliver anything when `result.ok` is false (9). A multi-section report
   is all-or-nothing (17).
-- A TXT `[T]` is one report; follow `references/txt-format.md` when writing TXT
-  keys (19). Never fill a template field the user did not design (8).
+- A TXT `[T]` is one report; follow `references/txt-format.md` for canonical
+  terms (19). Never fill a template field the user did not design (8).
 
 ## Workflow
 
-### 1. Collect and read the user's input
+### 0. First-time setup (onboarding)
 
-The user's TXT normally holds only field data: instrument metadata, readings
-(`sp inst std1 std2 ...`), environment readings, tolerance, references, dates,
-people. It usually does not hold standard certificate data, CMC, environment
-instrument resolution/certificate U, or uncertainty components. Those come from
-step 2 and from the user's uncertainty document.
+Read `user/standards_source.md` if it exists. If it is missing or still
+`status: draft`, run `references/onboarding.md`: choose the user's standards
+source (`manual`, `file`, `mcp`, or `sql`), map its fields to the canonical
+contract, dry-run one job, and save `status: configured`. The same onboarding
+can create `user/local_naming.txt` from a sample TXT, create a general template
+in `user/templates/` (no template ships with the skill), and create a profile
+in `user/profiles/` only if the method or raw data differs from general. Later
+sessions reuse these files without asking again.
 
-Ask only about what is missing or ambiguous, never what is already supplied:
+### 1. Collect input and resolve user terms
 
-- Sections: one function per certificate, or several? (one `[S]` each)
-- Unit conversion between standard and UUT, if the units differ.
-- Conformity: yes or no; simple or guard band; fixed or `% of setpoint` tolerance.
-- Result mode `deviation` or `correction` (default `deviation` without a report example).
-- Template: base by default. If the user names one, run
-  `python scripts/template.py list` and match against that output only.
-- Anything preflight (step 5) reports as missing for the chosen template. The
-  template decides which fields are needed (for example `cert_no`, `prosedur`);
-  do not ask for fields the template does not contain.
-- Anomalies (resolution written as `2%`, unit mismatch, missing readings): ask and wait.
+User terms are resolved only from the user's local naming:
+`user/local_naming.txt` (loaded automatically when present), then an optional
+`local_naming.txt` beside the TXT or passed with `--local-naming` (which adds
+to/overrides it). There is no bundled alias default: without these files only
+canonical English terms are accepted. If a term is not recognized, ask the user
+and add it to `user/local_naming.txt` (see onboarding/writing-local-naming).
+
+```bash
+python scripts/run.py data.txt --convert --out data.canonical.txt
+```
+
+The convert report lists every unknown term with its line. Ask the user only
+about unknown or ambiguous terms, update the local naming file, and repeat until
+`ok` is true. The original TXT is never modified. Write the canonical data to a
+copy and work from that copy.
+
+Ask only about what is missing or ambiguous:
+
+- Sections: one function per report, or several (`[S]` each)?
+- Unit conversion between standard and UUT when units differ.
+- Conformity: yes/no; simple or guard band; tolerance expression.
+- Result mode `deviation` or `correction` (default `deviation` if the report
+  example does not say otherwise).
+- Template: profile default or user template in `user/templates/`; the general
+  route requires an explicit `template: <id>` (or `--template <id>`). If the user
+  names one, match `python scripts/template.py list`; if none exists yet, run
+  onboarding / `references/writing-template.md`.
+- Anything preflight reports as missing. The template decides which fields are
+  needed; do not ask for fields the template does not contain.
+- Anomalies (resolution written as `2%`, unit mismatch, missing readings): ask.
 
 **Uncertainty components.** The user supplies them in their own format (table,
-formulas, a lab document). Use exactly that list, nothing added or dropped,
-except entries the user's own note excludes for this setup. Map each row by its
-formula, not by its name or by the reference code, to a `source`:
+formulas, lab document). Use exactly that list, nothing added or dropped except
+entries the user's own note excludes. Each component uses canonical fields:
 
-| User's formula | `source` | Notes |
-|---|---|---|
-| stddev/sqrt(n) from UUT readings | `uut_repeatability` | needs 2+ UUT readings |
-| stddev/sqrt(n) from standard readings | `std_repeatability` | needs 2+ standard readings |
-| (Res/2)/sqrt(3) of the UUT | `uut_resolution` | |
-| (Res/2)/sqrt(3) of the standard | `std_resolution` | |
-| U/k from the standard certificate | `std_cert` | add `nomet` if >1 standard |
-| drift/sqrt(3) | `std_drift` | numeric or formula (rule 12) |
-| uniformity/sqrt(3) | `std_uniformity` | |
-| stability/sqrt(3) | `std_stability` | |
-| any other value | `fixed` + `value` + `divisor` or `distribution` + `domain` | value must come from the user |
-
-Each component carries `name`, `type` (A/B), `distribution`, `c` (the user's
-sensitivity coefficient) and `nomet` for `std_*` when more than one standard is
-present. Ask the user instead of guessing when a row has a value that depends on
-the setpoint, a degrees-of-freedom rule other than infinite or n-1, a divisor
-that differs from the table, an unclear type or distribution, or repeats on both
-sides without saying which one is the repeatability (rule 16). With unit
-conversion, the compute script multiplies a standard-domain component's `c` by
-the factor (rule 11); write the user's original `c`.
-
-### 2. Query the standards database
-
-Read `references/standards-db.md` for the queries and the rules for reading the
-rows (correction groups, drift formulas, unit alignment, CMC boundary pairs,
-reference revisions). Then write the results into the TXT:
-
-- `std:` JSON with `nomet`, `nama`, `role`, `due`, `allowed`, `resolusi`,
-  `cert_U`, `cert_k`, `drift`, `uniformity`, `stability`, `corrections`.
-- `env_alat:` (or `env_std:`) JSON for the thermohygro, with `role: environment`,
-  `due`, `allowed`; and `env_t_res`, `env_t_cert_u`, `env_t_cert_k`,
-  `env_rh_res`, `env_rh_cert_u`, `env_rh_cert_k` for its resolution and certificate U.
-- `cmc:` as `[{"lo": ..., "hi": ..., "u": ...}]`; omit when there is none or when
-  unit conversion is active.
-- Resolve document codes (`ref:`, `prosedur:`) to `CODE Rev N` as described in
-  rule 21 when the database has one unambiguous revision.
-
-Gate the standards before computing: `due >= calibration date`,
-`allowed = 'Y'`, and every setpoint inside the certificate range. Otherwise stop
-and tell the user which standard or point failed.
-
-### 3. Translate TXT to JSON
-
-```bash
-python scripts/txt_input.py /abs/path/input.txt --out-dir /abs/path/work/inputs
+```json
+{"name": "Drift Thermocouple", "type": "B",
+ "value": "std.drift", "divisor": "k", "c": 1, "dof": "inf",
+ "standard": "TC-01"}
 ```
 
-This writes one input JSON per `[T]` and prints a manifest (`input_json`,
-`output_stem`). Steps 4 to 7 run once per tool in the manifest. A parse error
-names the TXT line: fix that line. `references/txt-format.md` has all keys.
-If the user already supplied JSON, use it directly (`references/input-schema.md`).
+| Field | Content |
+|---|---|
+| `name` | Free label shown in the budget. |
+| `type` | `A` or `B`. |
+| `value` | Number or expression from the user's document. |
+| `divisor` | Number or expression from the user's document. |
+| `c` | User's sensitivity coefficient (number or expression). |
+| `dof` | Number, expression, or `inf`. |
+| `domain` | `uut` or `std`; required when unit conversion is active. `std` gets `c = c_template * factor`. |
+| `standard` | Standard `asset_id` when the expression refers to `std.*` and several standards exist. |
 
-### 4. Compute
+Expressions are written as in the user's document using the safe evaluator:
+numbers, `+ - * / ^`, parentheses, postfix `%` (`5% = 0.05`), implicit
+multiplication (`0.5(100/R)^2`), functions `sqrt`, `abs`, `stdev`, `mean`, `n`,
+and names `setpoint`, `reading` (mean standard reading), `range` (standard
+range), `uut.resolution`, `uut.mean`, `uut.readings`, `uut.stdev`, `std.cert_u`,
+`std.cert_k`, `std.resolution`, `std.drift`, `std.uniformity`, `std.stability`,
+`std.readings`, `std.mean`, `std.stdev`. The symbol `n` alone is the UUT reading
+count.
 
-```bash
-python scripts/compute.py /abs/path/work/inputs/<id>.json -o /abs/path/work/<id>.result.json
+If an expression uses a symbol that is not available and cannot be derived from
+the input or standards database, the script blocks and names the symbol. Ask the
+user for that value and write the answer into the component exactly as the user
+declares it. There is no `variables` key and no default divisor or sensitivity.
+
+**Units.** The report/UUT unit is the user's UUT unit (input `unit`); the
+engine never rewrites UUT readings or the report unit. `conversion` maps only
+the standard side into the UUT unit and its `to` must equal `unit`. It supports
+both instrument ratios across dimensions (e.g. 10 mV = 1000 A ->
+`{"from":"mV","to":"A","factor":100}`) and same-dimension unit conversions with
+an optional offset (e.g. `deg C` to `deg F` factor 1.8 offset 32; offset applies
+to absolute readings only, not corrections/uncertainty). Keep all standard-domain
+data (readings, correction points, `cert_u`, `resolution`, `drift`,
+`uniformity`, `stability`) in one standard unit; sum corrections in that unit,
+then convert the corrected total. With conversion active, component `domain`
+(`uut`/`std`) is required and must match `std.*`/`uut.*` references. Tolerance
+and `ERROR_PERCENT` are in the UUT unit. Ask when units are ambiguous; never
+convert silently.
+
+**Tolerance and conformity.** The core `conformity` object is
+`{enabled, tolerance, mode, guard, rule_text}`. `tolerance` and `guard` are
+numbers or expressions using the shared percent-basis names `standard`
+(corrected standard / true value), `setpoint` (nominal), and `uut` (UUT mean):
+
+```json
+{"enabled": true, "tolerance": "5% * setpoint", "mode": "simple",
+ "guard": "0", "rule_text": ""}
 ```
 
-`ok: false`: show `blockers` (each has a TXT hint) and fix the TXT with data the
-user or database gave you, or ask. Do not continue until `ok` is true.
+One tolerance rule may use only one percent basis. A per-point `tolerance`
+overrides only the limit and keeps the section basis. The single percent
+placeholder `ERROR_PERCENT` is `|deviation| / basis * 100` (always positive),
+where the basis comes from the tolerance rule and defaults to `standard` when
+the tolerance is absolute or conformity is off.
 
-### 5. Preflight the template
+### 2. Get standards data
+
+Use the configured source in `user/standards_source.md` (connection and column
+mapping). Read `references/standards-data.md` for the canonical datasets, gates,
+and reading rules (correction groups, drift formulas, unit alignment, CMC
+boundary pairs, reference revisions) and `references/standards-sources.md` for
+source types and mapping. Fetch fresh data per job; do not rely on a stale
+cached copy. Write results into the canonical TXT:
+
+- `standards:` JSON list with `asset_id`, `name`, `role`, `unit`, `range`,
+  `certificate_number`, `due_date`, `allowed`, `traceability`, `resolution`,
+  `cert_u`, `cert_k`, `drift`, `uniformity`, `stability`, `corrections: [{"setpoint": ..., "correction": ...}]`.
+- `environment_instruments:` JSON for the thermohygro (`role: environment`,
+  `due_date`, `allowed`, ...), and `env_temperature_resolution`,
+  `env_temperature_cert_u`, `env_temperature_cert_k`,
+  `env_humidity_resolution`, `env_humidity_cert_u`, `env_humidity_cert_k`.
+- `cmc:` as `[{"lo": ..., "hi": ..., "u": ...}]`; omit when there is none or
+  when unit conversion is active.
+- Resolve document codes (`reference:`, `procedure:`) to `CODE Rev N` as
+  described in rule 21 when the database has one unambiguous revision.
+
+Standards gates (`due_date >= calibration_date`, `allowed = 'Y'`, setpoint inside
+certificate range) are enforced in core for every profile. Otherwise stop and
+tell the user which standard or point failed.
+
+### 3. Run the pipeline
 
 ```bash
+python scripts/run.py data.canonical.txt --out-dir /abs/path/out
+```
+
+This parses TXT into `work/inputs/`, computes, preflights the template, renders
+the certificate, and builds the calculation sheet for each `[T]`. It prints a
+JSON summary with `input_json`, `result_json`, `certificate_pdf`, and
+`calculation_pdf` per report. Intermediate JSON stays in `work/` for
+traceability.
+
+If running individual scripts:
+
+```bash
+python scripts/txt_input.py input.txt --out-dir work/inputs
+python scripts/compute.py work/inputs/<id>.json -o work/<id>.result.json
 python scripts/preflight.py --input <id>.json --result <id>.result.json [--template <id-or-path>]
+python scripts/render.py --input <id>.json --result <id>.result.json [--template <id-or-path>] --out "Laporan_<asset_id>_<YYYYMMDD>.pdf"
+python scripts/calc.py --input <id>.json --result <id>.result.json --out "Laporan_<asset_id>_<YYYYMMDD>_perhitungan.pdf"
 ```
 
-Exit 0: continue. Exit 2: `missing[]` lists template tokens the input does not
-fill; each has a hint. Ask the user for those values (or for the unknown token
-to be removed from their template), add them to the TXT, and redo steps 3 to 5.
+- `compute.py` `ok: false`: show `blockers` (they carry hints) and fix the TXT
+  with data from the user/database, or ask. Do not continue until `ok` is true.
+- `preflight.py` exit 2: `missing[]` lists tokens the input does not fill; ask
+  the user for those values or remove the unknown token from their template.
+- A custom template must be a registered, locked `.tex`; if the gate rejects it,
+  tell the user (do not bypass). A previewed or failed render is never a
+  certificate.
 
-### 6. Render the certificate
+### 4. QA, then deliver
 
-```bash
-python scripts/render.py --input <id>.json --result <id>.result.json \
-  [--template <id-or-path>] --out "Laporan_<nomet>_<YYYYMMDD>.pdf"
-```
-
-Use the manifest's `output_stem` for names. `--out` must end in `.pdf`.
-Multi-section: a template with `[[SECTION_BEGIN]]/[[SECTION_END]]` blocks
-(`references/placeholders.md`); the base template takes one section. A custom
-template must be a registered, locked `.tex`; if the gate rejects it, tell the
-user (do not bypass). A previewed or failed render is never a certificate.
-
-### 7. Calculation sheet
-
-```bash
-python scripts/calc.py --input <id>.json --result <id>.result.json \
-  --out "Laporan_<nomet>_<YYYYMMDD>_perhitungan.pdf"
-```
-
-Internal evidence sheet (English labels): instrument, raw readings, correction,
-uncertainty budget. No tolerance and no PASS/FAIL.
-
-### 8. QA, then deliver
-
-Cheap text checks first; render a page to PNG only when something looks wrong.
-
-1. `render.py` JSON: `leftover_tokens` empty; read `warnings`; `pdf` is the requested path.
+1. `run.py` / `render.py` JSON: `leftover_tokens` empty; read `warnings`.
 2. `pdfinfo` on both PDFs: page count sane. `pdffonts`: fonts embedded.
 3. `pdftotext -layout` on the certificate: names, dates, standard list, result
    label, PASS/FAIL only if conformity was requested, every section present,
-   logo/scope (`*` rows) as `render.py` reports it.
+   logo/scope (`*` rows) as reported.
 4. Compare three random rows against `result.json` (standard, corrected
    standard, result, `U`). Do not trust the template to round.
 5. Calculation sheet: raw readings, correction arithmetic, `c`, `U`, CMC note,
    version footer, four sections.
 6. Report the two PDF paths only: certificate and `_perhitungan.pdf`.
 
-## Maintenance tasks (only when the user asks for them)
+## Maintenance tasks (only when the user asks)
 
 Producing a report never needs this section. When the user asks to build or
-change a template, a profile, or the skill itself, read only what the task needs:
+change a canonical term, template, profile, or skill code:
 
 | Task | Read | Run |
 |---|---|---|
-| See or match available templates | nothing | `template.py list [--profile <p>]`, `show <id>` |
-| Write or edit a LaTeX template | `references/placeholders.md`, the one `.tex` being edited, `references/maintainer.md` | `template.py new`, `check`, `preview`, then `sync <id> --approver "<human>"` |
-| Diagnose a template check, preview or render failure | the JSON output first; the `.tex` only if the error names a line, token or marker | |
-| Build or change a profile | `references/profile-contract.md`, the specific `profiles/<name>/` files | `profile_check.py <name>`, then a human locks it (`profile_lock.py`) |
-| Change skill code | `references/maintainer.md` and only the affected script | tests live in the development repository, not in this package |
+| See available templates | nothing | `template.py list [--profile <p>]`, `show <id>` |
+| Create/update local naming | `references/writing-local-naming.md` | `txt_input.py --convert` / `run.py --convert` |
+| Write or edit a LaTeX template | `references/writing-template.md`, `references/placeholders.md`, the `.tex` being edited | `template.py new` (in `user/templates/` or profile folder), `check`, `preview`, then `sync <id> --approver "<human>"` |
+| Build or change a profile | `references/writing-profile.md`, `references/profile-contract.md`, the `user/profiles/<name>/` files | `profile_check.py <name>`, then a human runs `profile_lock.py` |
+| Configure the user's standards source | `references/onboarding.md`, `references/standards-sources.md`, `references/standards-data.md` | dry-run one job, save `user/standards_source.md` |
+| Change skill code | `references/maintainer.md`, `scripts/terms.py`, `terms/core.json` | run the checks in `references/maintainer.md` |
 
-Rules for these tasks: editing `templates/` and `profiles/` is allowed here, and
-the development flags in `references/maintainer.md` may be used for development
-only, never to issue a report. Never invent or reuse an approver name: a human
-approves, then you run `sync`, `profile_lock.py` or `release_lock.py` with that
-name. `template.py preview` is marked `PREVIEW / DRAFT` and is never delivered
-as a certificate.
+Rules: editing `terms/` and creating/editing templates or profiles under
+`user/` belongs to maintenance/onboarding tasks; development flags may be used
+for development only, never to issue a report. Never invent or reuse an approver
+name: a human approves, then you run `sync`, `profile_lock.py`, or
+`release_lock.py` with that name.
+
+Who locks what:
+- `release.lock.json` (core engine: scripts, terms/core.json, engine, assets) is
+  approved and locked by the **skill maintainer/owner** when core is released.
+  Users do not lock or modify the core engine.
+- `template.lock.json` and `profile.lock.json` under `user/` are approved and
+  locked by the **user / lab's authorized reviewer** for their own templates and
+  profiles. The skill maintainer does not approve user templates or profiles.
+- `general` has no profile and no profile lock (it is the built-in core engine);
+  a template used for the general route is a user template in `user/templates/`
+  and is locked by the user/lab like any other template.
+`template.py preview` is marked `PREVIEW / DRAFT` and is never delivered as a
+certificate.
 
 ## References (open only when the step says so)
 
 | File | Use |
 |---|---|
-| `references/standards-db.md` | step 2: queries, reading rows, gate details |
-| `references/txt-format.md` | writing or fixing TXT keys, tolerance forms, sections |
-| `references/worked-example.md` | one complete job from user TXT to PDFs |
+| `references/standards-data.md` | step 2: canonical standards data contract, reading rules, gates |
+| `references/standards-sources.md` | step 2: choosing/configuring a source (manual/file/MCP/SQL) |
+| `references/onboarding.md` | step 0: one-time setup of source and optional local naming |
+| `user/README.md`, `user/standards_source.example.md` | user-owned folder, source config template |
+| `references/txt-format.md` | writing or fixing canonical TXT keys, tables, sections |
+| `references/input-schema.md` | JSON fields for input and result |
+| `references/placeholders.md` | template token reference |
 | `references/rules.md` | full text of rules 1 to 21 |
-| `references/input-schema.md` | JSON fields, only when the user supplies JSON |
-| `references/placeholders.md` | template tokens, only for template questions |
-| `references/profile-contract.md`, `references/maintainer.md` | building or locking profiles/templates; never needed for a report |
+| `references/profile-contract.md` | profile boundary and hook contract |
+| `references/writing-local-naming.md` | AI runbook: create/update local naming |
+| `references/writing-profile.md` | AI runbook: create/update a profile |
+| `references/writing-template.md` | AI runbook: create/update a template |
+| `references/maintainer.md` | changing skill code, locks, tests |
+| `references/worked-example.md` | one complete job from TXT to PDFs |

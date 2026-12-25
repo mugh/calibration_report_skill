@@ -1,423 +1,213 @@
-# Compact TXT input format `[G]` / `[T]` / `[S]`
+# Canonical TXT format
 
-`txt_input.py` parses a compact calibration TXT file and translates it into the
-existing internal JSON input shape (`references/input-schema.md`). Compute,
-preflight, render, and calc stay the single calculation/render path; the TXT
-parser never calculates or renders.
+`txt_input.py` translates a compact TXT file into the canonical input JSON.
+All canonical terms are English and come from `terms/core.json`; the active
+profile's `terms` block supplies profile-specific keys and table words. User
+terms (including legacy Indonesian aliases) are mapped through
+the user's optional local naming files. There is no bundled alias default;
+canonical terms are always accepted.
 
-```bash
-python scripts/txt_input.py input.txt --out-dir work/inputs
-python scripts/txt_input.py input.txt --check
-python scripts/txt_input.py legacy.txt --upgrade > upgraded.txt
-```
+## Local naming
 
-One tool block (`[T]`) produces one input JSON = one certificate PDF
-(`Laporan_<id>_<YYYYMMDD>.pdf`) plus its calculation PDF. Multiple `[T]`
-blocks in one file are processed as separate tools.
-
-## Strict block order
+Aliases are resolved only from user files: `user/local_naming.txt` (loaded
+automatically when present), then an optional `local_naming.txt` beside the
+input TXT or passed with `--local-naming` (later files add to or override
+earlier ones). If none exists, only canonical English terms are accepted.
 
 ```text
-# optional file-level keys (global defaults)
-profile: general
-result_mode: deviation
-unit: deg C
+# top level: core input keys
+manufacturer = merek, merk, pabrikan
 
-[G Batch-1]                 # optional group; [G] is case-insensitive
-[G] keys...                 # [G] scope; a new [G] resets to file scope
+[table]
+setpoint = sp, titik
+uut = inst, alat
+standard = std
 
-[T 919974]                  # one tool = one report PDF
-[T] keys...                 # report-level metadata and defaults
-[S Temperature]             # one function/range inside the tool
-[S] keys...                 # section keys only (override)
-sp inst std                 # whitespace-separated table header
-0 0.1 0.02                  # one row per setpoint
-100 100.2 100.1
+[values]
+deviation = deviasi
+correction = koreksi
 
-[S Humidity]
-...
+[component]
+divisor = pembagi
+c = koefisien, sensitivitas
+
+[time]
+frequency = freq
+display_seconds = display_sec
+
+[time.table]
+standard = std
+uut = inst, alat
 ```
 
-1. Global file keys first (before any tag).
-2. Optional `[G ...]` group blocks, then `[T ...]` tool blocks, then `[S ...]`
-   section blocks inside a tool, then the data table for that section (or for
-   the `[T]` when there are no `[S]` blocks).
-3. Tags are case-insensitive (`[g]`, `[group]`, `[t]`, `[tool]`, `[s]`,
-   `[section]`). Labels are free text and optional. There are no closing tags.
-4. A `[S]` must follow a `[T]`. A tool cannot mix a direct `[T]` data table
-   with `[S]` sections; put one table under each `[S]`.
-5. One data source per scope: either a data table or a `points:` JSON key, not
-   both. A table header with no rows is an error. Metadata keys must appear
-   above the table in the same scope.
+- Format: `canonical_term = alias one, alias two`.
+- An alias may map to only one canonical term within its namespace; a
+  duplicate is rejected with the file and line number.
+- Unknown terms are rejected with the TXT line number. Convert mode reports all
+  unknown terms at once:
 
-## Scopes and inheritance
+```bash
+python scripts/txt_input.py data.txt --convert --out data.canonical.txt
+```
 
-Scopes inherit `file -> [G] -> [T] -> [S]`; the nearest value wins. A new `[G]`
-starts fresh from file scope (it does not inherit the previous `[G]`).
+The original file is not modified. Convert mode translates metadata keys,
+profile keys, enum values, core and profile table headers, and profile row
+labels. Nested JSON blocks use canonical English field names (component fields
+may also use `[component]` aliases).
 
-- Report-level keys are resolved only from file / `[G]` / `[T]` scopes.
-- `[S]` accepts only section keys: `id`, `unit`, `quantity`, `input_type`,
-  `res`/`resolusi`/`resolution`, `range`, `result_mode`,
-  `correction_method`, `conversion`, `components`, `cmc`, `tol`/`conformity`,
-  `label`, `footnote`, `std`, `env_alat`, `points`, `presentation`.
-  Any other key inside `[S]` (for example `nama`, `tgl`, `profile`) is
-  rejected with the source line number; move it to file, `[G]`, or `[T]`.
-- Duplicate keys in the same scope are rejected with the source line number.
-  Different scopes may repeat a key to override it.
-- `std` and `env_alat` are merged per key with nearest-scope-wins: a `[S]`
-  `std` overrides only the outer `std`; an untouched `env_alat` still comes
-  from the outer scope. `env_alat` is separate from `std` and creates
-  standards with `role: "environment"`.
+## Structure
 
-## Lines, comments, numbers, dates
+```text
+# comments start with #
+profile: time          # optional, default general
+<report metadata>
+[G optional group]
+[T tool id]
+<tool metadata>
+<data table OR points: [...] OR [S] sections>
+[S section id]
+<section metadata>
+<data table OR points: [...]>
+```
 
-- Blank lines are ignored. `#` starts a comment at line start or after
-  whitespace (outside quoted strings); `--` on a line by itself is also
-  ignored for legacy compatibility.
-- Numbers use a decimal point `.`; no units or text in numeric fields
-  (`res`, `env_t`, table cells). Example: `res: 0.1`, not `0.1 deg C`.
-- Dates are `YYYY-MM-DD` or day-month-year text such as `16 Des 2026`,
-  `16/12/2026`, `16-Dec-2026`; months accept Indonesian and English names.
-  Stored as ISO `YYYY-MM-DD`.
-- Keys are case-insensitive and separators are normalized: `tgl_kal`,
-  `tgl kal`, and `TGL-KAL` all match the alias list.
-- Empty values are rejected. Unknown keys are rejected with the source line.
-
-## Metadata keys and aliases
-
-Left side is the TXT key alias (case-insensitive); right side is the canonical
-input field. Common examples:
-
-| Canonical | Accepted TXT aliases |
-|---|---|
-| `id` (uut.nomet) | `id`, `nomet`, `asset`, `asset_id` |
-| `nama` | `nama`, `name`, `instrument` |
-| `merek` | `merek`, `merk`, `manufacture`, `manufacturer` |
-| `tipe` | `tipe`, `type`, `model` |
-| `sn` | `sn`, `s_n`, `serial`, `serial_number` |
-| `range` | `range`, `kapasitas`, `capacity` |
-| `res` | `res`, `resolusi`, `resolution` |
-| `unit` | `unit`, `satuan` |
-| `lokasi` | `lokasi`, `location` |
-| `pelanggan` | `pelanggan`, `user`, `customer` |
-| `alamat` | `alamat`, `address` |
-| `no_cer` | `no_cer`, `uut_no_cer`, `instrument_no_cert` |
-| `uut_setpoint` | `uut_setpoint`, `setpoint` |
-| `tgl` | `tgl`, `tgl_kal`, `tanggal_kal`, `tanggal_kalibrasi`, `cal_date` |
-| `trm` | `trm`, `tgl_terima`, `tanggal_terima`, `received` |
-| `tek` | `tek`, `teknisi`, `technician`, `calibrated_by` |
-| `app` | `app`, `approver`, `approved_by` |
-| `ref` | `ref`, `referensi`, `reference` |
-| `add` | `add`, `addref`, `additional_ref`, `additional_reference`, `referensi_tambahan` |
-| `prosedur` | `prosedur`, `procedure` |
-| `doc_no` | `doc_no`, `document_no` |
-| `cert_no` | `cert_no`, `no_sertifikat`, `certificate_no` |
-| `baro` | `baro`, `barometer` |
-| `grav` | `grav`, `gravitation`, `gravitasi` |
-| `footnote` | `footnote`, `catatan` |
-| `logo_file` | `logo_file`, `logo` |
-| `logo_width` | `logo_width` (LaTeX width for `{{LOGO}}`, default `4.2cm`) |
-| `profile` / `template` / `presentation` | `profile`, `template`, `presentation`/`variant` |
-| `result_mode` | `result_mode`, `mode` |
-| `correction_method` | `correction_method`, `corr_method`, `metode_koreksi` |
-| `quantity` | `qty`, `quantity`, `besaran` (fills `{{BESARAN}}` / `{{S#_QUANTITY}}`; no hardcoded default) |
-| `input_type` | `input_type`, `input`, `tipe_input` |
-| `env_t` | `env_t`, `env_temp`, `suhu`, `temperature`, `suhu_ruang` |
-| `env_rh` | `env_rh`, `rh`, `humidity`, `kelembaban`, `kelembapan` |
-| `env_t_unit` / `env_rh_unit` | unit keys; `env_t_res`, `env_t_cert_u`, `env_t_cert_k`, `env_rh_res`, `env_rh_cert_u`, `env_rh_cert_k` |
-| `std` | `std`, `standar`, `standard`, `standard_used`, `standards_used`, `standards` |
-| `env_alat` | `env_alat`, `env_device`, `env_std`, `environment_standard` |
-| `components` | `components`, `komponen`, `uncertainty_components` |
-| `cmc` | `cmc` |
-| `conformity` | `conformity` (JSON object, passed through as-is) |
-| `tol` | `tol`, `toleransi`, `tolerance` (fixed number, `% of setpoint`, JSON conformity, or profile tolerance object) |
-| `conversion` | `conversion`, `konversi` |
-| `lab`, `options`, `label`, `points`, `display_setpoints` | same names |
-| `uut` | `uut` (JSON object; scalar `uut.*` keys override it) |
-
-Notes:
-
-- `uut` may be a single JSON object key; scalar keys such as `nama`, `merek`,
-  and `id` override it field by field.
-- `prosedur:` / `doc_no:` map to `lab.procedure` / `lab.doc_no`; `lab:` JSON
-  is also accepted as a whole object. The parser does not add revisions: when
-  the user supplies a document code for `ref:` or `prosedur:` without a
-  revision, the agent resolves `list_ik.revisi` and writes the resolved text
-  into the input (for example `IK-T002` -> `IK-T002 Rev 3`) before parsing.
-- Environment readings are space/comma-separated number lists, e.g.
-  `suhu: 23.1 23.2 23.1`; optional `suhu_unit`, `suhu_res`, `suhu_cert_u`,
-  `suhu_cert_k` (and `rh_*` equivalents) build the environment block.
-- `std:` and `env_alat:` accept a space/comma-separated list of nomet IDs
-  (parsed as objects with `role`) or a JSON array/object of full standard
-  objects (for example with `function`, `corrections`, `due`, `allowed`,
-  `resolusi`, `cert_U`, `cert_k`, `drift`, `traceability`). JSON objects get
-  `role` defaulted to `standard` / `environment`.
-- Structured keys are valid JSON: `std`, `env_alat`, `components`, `cmc`,
-  `conversion`, `lab`, `options`, `points`, `display_setpoints`, `uut`,
-  `conformity`, and `tol` when JSON. A JSON value may stay on one line or span
-  multiple indented lines: write `key:` (or `key: [`) and continue with the
-  JSON body;
-  the parser joins lines until `{}`/`[]` balance. A tag line (`[T]`, `[S]`,
-  `[G]`) stops collection. Blank/comment lines inside the JSON body are
-  ignored. JSON errors report the line of the `key:` line. Example:
-
-  ```text
-  components:
-    [
-      {"name": "Resolution UUT", "source": "uut_resolution", "type": "B"},
-      {"name": "Certificate standard", "source": "std_cert", "nomet": "SV-1", "type": "B"}
-    ]
-  std:
-    [
-      {
-        "nomet": "SV-1",
-        "nama": "Calibrator V",
-        "role": "standard",
-        "unit": "V",
-        "due": "2027-01-01",
-        "allowed": "Y",
-        "resolusi": 0.001,
-        "cert_U": 0.01,
-        "cert_k": 2,
-        "corrections": [{"setpoint": 0, "koreksi": 0}, {"setpoint": 100, "koreksi": 0.02}]
-      }
-    ]
-  ```
-
-## Tolerance (`tol:`)
-
-- Fixed tolerance: `tol: 1.0` (optionally followed by one unit token such as
-  `1.0 °C` or `1.0 deg`; the number is used). Stored as
-  `conformity = {"enabled": true, "mode": "simple", "tolerance": 1.0}`.
-- Percent of setpoint: `tol: 5% of setpoint` (also `5% sp`). Stored as
-  `conformity = {"enabled": true, "mode": "simple",
-  "tolerance_percent": 5, "tolerance_basis": "setpoint"}`.
-- `% of reading` / `% rdg` is **rejected** on purpose: the engine does not
-  support that basis. Never silently map it to a fixed number or setpoint.
-- JSON conformity: `tol: {"mode": "guardband", "tolerance": 1.0, "guard": 0.2}`.
-  The parser adds `enabled: true` and default `mode: "simple"` when missing.
-  Valid modes are `simple` and `guardband`; guard band requires numeric
-  `guard`. Field names must match exactly (do not write `guard_band`). JSON
-  percent of setpoint also works:
-  `tol: {"tolerance_percent": 5, "tolerance_basis": "setpoint"}`.
-- The `conformity:` key is passed through as a JSON object without adding
-  `enabled` or `mode`; use `tol:` for shorthand or supply the full object with
-  `conformity:`.
-- Profile tolerance object: `tol: {"value": 1, "unit": "s/min"}` (only the
-  keys `value` and optional `unit`, with numeric `value`) is routed intact to
-  `data["tolerance"]` / `section["tolerance"]` for profile hooks that expect a
-  tolerance object. This is not a conformity object.
+Scopes inherit file -> `[G]` -> `[T]` -> `[S]`; the nearest value wins. A new
+`[G]` resets to file scope. Tags are case-insensitive and labels are free. One
+`[T]` produces one certificate report. A new metadata key must appear above the
+table in the same scope; a table ends the metadata section of that scope.
 
 ## Data tables
 
-Tables are whitespace-separated; comma-separated tables are rejected.
+Core tables are whitespace-separated with `.` as decimal separator. Header
+names are reduced by local naming to canonical columns:
 
 ```text
-sp inst std1 std2 std3
-0  0.1  0.02 0.02 0.03
-100 100.2 100.1 100.2 100.0
+setpoint uut standard1 standard2 standard3
+10       10.0 6.59      6.60      6.80
 ```
 
-- Header columns: `sp` (exactly one), `inst` columns, and `std` columns.
-  For repeats use numbered columns `inst1 inst2 ...` and/or
-  `std1 std2 ...`, numbered consecutively from 1 up to 10. A single column
-  may use bare `inst` / `std`; bare and numbered forms cannot be mixed on the
-  same side. Reading counts are independent per side. Use `inst` for one UUT
-  reading per setpoint, or `inst1 inst2 ...` for multiple UUT readings per
-  setpoint; the same applies to `std`.
-- Row values are plain numbers with decimal point `.`; every row must have
-  exactly the header's field count. A wrong count reports the source line.
-- Each row becomes a point: `{"setpoint": sp, "uut": [...], "std": [...]}`
-  where `uut` values follow the `inst` columns and `std` values follow the
-  `std` columns. The compute engine averages each side separately.
-- The header may appear in each `[S]` block (or once directly under `[T]`
-  when there are no sections). Fixed columns/counts per section; a section's
-  table is independent of other sections.
+- `setpoint` is required once.
+- `uut` or `uut1 uut2 ...` (up to 10 slots).
+- `standard` or `standard1 standard2 ...` (up to 10 slots).
+- Slots must be numbered consecutively from 1; do not mix bare and numbered
+  columns of the same side. A bare column means one reading; repeatability
+  needs numbered slots or a `points:` JSON list.
 
-For profile inputs that need structured points (for example start/end objects),
-use a `points:` JSON key in the same scope instead of a table, or use the
-profile's declared row table (`txt_input.table`, see below). Generic example:
+Profile tables are declared in the profile `terms.table` block. For `time`:
 
 ```text
-points: [{"setpoint":10800,"uut":{"start":0.0,"end":11100.0},"std":{"start":0.0,"end":10800.0}}]
+type start1 end1 start2 end2
+standard 100 10000 102 10002
+uut 0.3 1:01:23.1 0.5 59:20.4
 ```
 
-## Full example (general, multi-section)
+The first word resolves to the declared label column (`type`), remaining words
+resolve to declared repeat columns (`start`, `end`), and row labels resolve to
+the declared row labels (`standard`, `uut`). Profiles with a table read their
+own keys from the same file/group/tool scope.
 
-```text
-# Compact general input with two tools and two sections on the second tool
-profile: general
-result_mode: deviation
-unit: deg C
-quantity: Temperature
-input_type: TC Type J
-nama: THERMOMETER
-merek: WIKA
-tipe: EN13190
-sn: 1915301952
-range: 0 - 160 deg C
-lokasi: On Site
-pelanggan: PT Dirgantara Indonesia
-alamat: DM-ST
-trm: 2026-11-20
-tgl: 2026-11-20
-tek: Wahyu Nanda Winasis
-app: Rizki Ramadhana
-prosedur: IK-T006
-tol: 1.0
-suhu: 23.1 23.2 23.1
-suhu_res: 0.01
-suhu_cert_u: 1.234
-suhu_cert_k: 2
-rh: 55 56 55
-rh_res: 0.1
-rh_cert_u: 3.8
-rh_cert_k: 2
-std:
-  [
-    {
-      "nomet": "71355",
-      "nama": "Chill Oil Bath",
-      "role": "standard",
-      "due": "2027-05-07",
-      "allowed": "Y",
-      "resolusi": 0.01,
-      "cert_U": 2.7,
-      "cert_k": 2,
-      "drift": 0.01,
-      "corrections": [
-        {"setpoint": -20, "koreksi": -0.22},
-        {"setpoint": 30, "koreksi": 1.0},
-        {"setpoint": 80, "koreksi": 1.27},
-        {"setpoint": 120, "koreksi": 1.5}
-      ]
-    }
-  ]
-components:
-  [
-    {"name": "Resolution UUT", "type": "B", "distribution": "rectangular", "source": "uut_resolution", "c": 1}
-  ]
-cmc: [{"lo": 0, "hi": 600, "u": 0.37}]
+## Canonical input keys
 
-[T 919974]
-id: 919974
+See `terms/core.json` for the complete registry (types, scope, tokens). Groups:
 
-[S Temperature]
-res: 0.1
-sp inst std1 std2 std3
-10 10.0 6.59 6.6 6.8
-100 100.2 100.1 100.3 100.2
+- Instrument (stored under `uut`): `asset_id`, `instrument_name`,
+  `manufacturer`, `model`, `serial_number`, `range`, `resolution`, `setpoint`,
+  `calibration_location`, `customer`, `address`, `reference`,
+  `calibration_date`, `received_date`, `technician`, `approver`.
+- Report metadata: `certificate_number`, `additional_reference`, `footnote`,
+  `procedure`, `barometer`, `gravitation`, `iso17025_logo_file`,
+  `iso17025_logo_width`, `profile`, `template`, `presentation`, `quantity`,
+  `input_type`, `unit`, `result_mode`, `correction_method`, `label`.
+- Environment: `env_temperature`, `env_temperature_unit`,
+  `env_temperature_resolution`, `env_temperature_cert_u`,
+  `env_temperature_cert_k`; the same set for `env_humidity_*` with default unit
+  `%RH`.
+- Structure: `standards`, `environment_instruments`, `components`, `cmc`,
+  `conformity`, `tolerance`, `conversion`, `lab`, `options`, `points`, `uut`.
 
-[G Batch-2]
-[T MM-1]
-id: MM-1
-nama: Digital Multimeter
-merek: Fluke
-tipe: 8846A
-sn: 123
-range: Multi
-tgl: 2026-12-16
-tek: Teknisi
-app: Approver
-cert_no: KAL-2026-001
+`tolerance:` is a shorthand for simple conformity; `conformity:` accepts the
+full JSON object. Use one of them in a scope, not both.
 
-[S DC Voltage]
-res: 0.001
-unit: V
-quantity: Voltage
-sp inst std
-0 0.001 0.000
-10 10.002 10.001
+`conversion:` JSON is `{"from": <standard unit>, "to": <UUT unit>, "factor":
+<number>, "offset": <number, optional>}`; direction is always standard -> UUT
+and `to` must match `unit`. `offset` is needed for absolute temperature scales
+(deg C <-> deg F) and applies only to absolute readings, not corrections or
+uncertainty. Cross-dimension instrument ratios (e.g. 10 mV = 1000 A) use an
+explicit `factor`; same-dimension known units derive factor/offset from the unit
+registry. The report unit always stays the user's UUT unit.
 
-[S DC Current]
-res: 0.0001
-unit: A
-quantity: Current
-sp inst std
-0 0.0001 0.0000
-1 1.0002 1.0001
-```
+## Values
 
-Values shown here are illustrative; supply real certificate data and
-user-approved uncertainty components.
+| Kind | Format |
+|---|---|
+| `text` | free text |
+| `number` | plain number with decimal point; no unit or `%` |
+| `date` | `YYYY-MM-DD` or e.g. `16 Dec 2026` |
+| `number_list` | space-separated numbers |
+| `enum` | `result_mode`: `deviation`/`correction`; `correction_method`: `linear`/`nearest` (local value aliases allowed) |
+| `standards` / `environment_instruments` | JSON list of objects, or space-separated asset ids (role set automatically) |
+| `json_dict` / `json_list` | JSON object / array |
+| `tolerance` | number/expression shorthand or JSON conformity object |
 
-## Profile-specific TXT extensions
+Multi-line JSON values are joined until brackets balance.
 
-Profiles can declare their own metadata keys and a row-labelled table in
-`profiles/<name>/profile.json` under `txt_input`. The core parser owns only the
-generic mechanism; profile-specific key names, table layout, and value meaning
-live in that profile's `notes.md`.
-
-Manifest declaration shape:
+## `standards` object
 
 ```json
-"txt_input": {
-  "keys": {
-    "mykey": {"type": "number", "aliases": ["alias1"]},
-    "mylist": {"type": "number_list"}
-  },
-  "table": {"label_column": "type"}
+{
+  "asset_id": "71355", "name": "Chill Oil Bath", "role": "standard",
+  "unit": "deg C", "range": 100, "certificate_number": "621-001/...",
+  "due_date": "2027-05-07", "allowed": "Y", "traceability": "KAN",
+  "resolution": 0.01, "cert_u": 2.7, "cert_k": 2,
+  "drift": 0.01, "uniformity": 0.74, "stability": 0.09,
+  "corrections": [{"setpoint": -20, "correction": -0.22}]
 }
 ```
 
-- `keys`: alias -> canonical profile key. Supported value types are `text`,
-  `number`, and `number_list`. Profile keys may appear at file, `[G]`, or `[T]`
-  scope (nearest wins); they are rejected inside `[S]`. Values are placed in
-  internal JSON under `profile_txt.keys`.
-- `table`: when the first table header token matches `label_column`, the table
-  is a profile row table: first column is a row label, remaining columns are
-  named cells kept as raw strings. Rows are placed in internal JSON under
-  `profile_txt.tables`; the profile hook validates and interprets them. Profile
-  tables are accepted directly under `[T]` or inside an `[S]` section (one
-  table per scope, and not mixed with a direct `[T]` table or `points:`).
-- `presentation` may be set at file/`[G]`/`[T]` scope or inside `[S]`, so one
-  tool can hold sections with different presentation variants.
-- A profile-specific TXT example belongs in `profiles/<name>/notes.md`.
+`role` is `standard` or `environment`; `environment_instruments:` entries get
+`role: environment`. `drift` may be a number or a formula using `reading` and
+`range`. Standard-domain values stay in one unit (the standard unit).
 
-## Provenance and preflight hints
+## `components` object
 
-When parsed from TXT, the parser adds a `_txt` key to the internal input JSON
-(compute/render ignore it; it is not written into result calculations):
-
-- `source`, `line`, `label`
-- `keys`: canonical key -> `{key, canonical, line, scope, scope_label}`
-- `key_uses`: list of all key uses in resolution order
-- `tables`: `scope`, `label`, `line`, `header`, `inst_columns`, `std_columns`, `rows`
-- `columns`: `sp` (bool), `inst` (max count), `std` (max count), `headers`
-
-`preflight.py` uses `_txt` to make missing-data reports actionable: each
-missing token gets a `txt_hint` naming the TXT key (e.g. add `cert_no:`) or
-the data-table column (e.g. add `std` columns / more rows). When compute is
-blocked, the preflight blocked payload also includes `hints[]` with a
-`txt_hint` per blocker. If the input has no `_txt` block, preflight behaves as
-before (JSON hints only).
-
-## Legacy TXT upgrade
-
-`txt_input.py` recognizes an old flat/TXT sample (no `[G]/[T]/[S]` tags, with
-`nomet: ...` tool lines and/or comma-separated `sp,...` tables) and can upgrade
-it:
-
-```bash
-python scripts/txt_input.py legacy.txt --upgrade > upgraded.txt
-python scripts/txt_input.py upgraded.txt --check
+```json
+{
+  "name": "Drift Thermocouple", "type": "B",
+  "value": "std.drift", "divisor": "sqrt(3)", "c": 1, "dof": "inf",
+  "standard": "TC-01", "domain": "std"
+}
 ```
 
-`--upgrade` emits strict G/T/S text and preserves source line numbers for
-error messages. The parser never silently changes a legacy `% of reading`
-tolerance; it errors and asks for clarification.
+Fields: `name`, `type`, `value`, `divisor`, `c`, `dof` required; `domain`
+(`uut`/`std`, required when conversion is active) and `standard` optional.
+Unknown fields are rejected with the component name and field name. `value`,
+`divisor`, `c`, and `dof` accept numbers or safe expressions; `dof` may be
+`inf`. See `references/input-schema.md` for expression names.
 
-## Errors
+## `conformity`
 
-All parse errors carry the source line number:
-
-```text
-line 12: duplicate key 'presentation' in the same scope
-line 34: report-level key 'tgl' is not allowed inside [S]; move it to file, [G], or [T] scope
-line 41: table row has 3 fields, header has 4; use whitespace between values and no commas
-line 52: unknown key 'foo' (normalized 'foo'); see references/txt-format.md
-line 60: tol '...% of reading' is not supported by the engine; use a fixed tolerance ('1.0') or percent of setpoint ('5% of setpoint'), or JSON conformity
+```json
+{"enabled": true, "mode": "simple", "tolerance": "5% * setpoint",
+ "guard": "0", "rule_text": ""}
 ```
 
-The parser accepts a UTF-8 BOM at the start of the file and normalizes CRLF
-line endings.
+- `mode`: `simple` or `guardband` (guard required for guardband).
+- `tolerance`, `guard`: number or expression using `standard`, `setpoint`, `uut`.
+- One tolerance rule uses one percent basis. `ERROR_PERCENT` uses the same
+  basis; default `standard`.
+- `enabled` false or absent: no PASS/FAIL, `ERROR_PERCENT` basis `standard`.
+
+## Profiles and sections
+
+- `profile: <name>` selects a profile. Profile keys declared in `profile.json`
+  `terms.keys` are written like core keys and stored in `profile_txt.keys`.
+- `[S]` sections allow only keys whose registry entry includes the `section`
+  scope. Report-level metadata stays at file/`[G]`/`[T]` scope.
+- Multi-section templates use `S1_`, `S2_` prefixed tokens and
+  `[[SECTION_BEGIN]]`/`[[SECTION_END]]` blocks.
+
+## Convert mode output
+
+`--convert --out FILE` writes canonical TXT. `unknown_terms[]` entries carry
+`line`, `term`, `context`, `source`; add confirmed aliases to `user/local_naming.txt`
+and repeat. `--check` validates only. `--out-dir` writes one input JSON per
+`[T]` and prints a manifest.

@@ -3,7 +3,7 @@
 
 Usage:
     python profile_check.py time
-    python profile_check.py profiles/time
+    python profile_check.py time
 """
 
 import importlib.util
@@ -14,7 +14,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-PROFILES_DIR = os.path.join(ROOT, "profiles")
+PROFILES_DIR = os.path.join(ROOT, "user", "profiles")
 sys.path.insert(0, HERE)
 
 import compute as core  # noqa: E402
@@ -69,7 +69,11 @@ def check(folder):
                 for name in hooks_spec.get("functions") or []:
                     if not callable(getattr(module, name, None)):
                         errors.append(f"hook function missing: {name}")
-    tokens_spec = manifest.get("tokens")
+    terms_spec = manifest.get("terms") or {}
+    if not isinstance(terms_spec, dict):
+        errors.append("manifest terms must be an object")
+        terms_spec = {}
+    tokens_spec = terms_spec.get("tokens")
     scalar_names = set()
     group_fields = {}
     if tokens_spec is not None:
@@ -119,7 +123,7 @@ def check(folder):
             else:
                 errors.append("manifest templates must be a string or object")
             for ref in sorted(set(refs)):
-                path = template_registry.registry_template(ref)
+                path = template_registry.registry_template(ref, profile=manifest.get('name'))
                 if not os.path.isfile(path):
                     errors.append(
                         f"manifest templates references missing registry template {ref!r}"
@@ -133,64 +137,69 @@ def check(folder):
                     )
         except Exception as exc:
             errors.append(f"manifest templates validation failed: {exc}")
-    txt_spec = manifest.get("txt_input")
-    if txt_spec is not None:
-        if not isinstance(txt_spec, dict):
-            errors.append("manifest txt_input must be an object")
+    keys_spec = terms_spec.get("keys")
+    if keys_spec is not None:
+        if not isinstance(keys_spec, dict):
+            errors.append("manifest terms.keys must be an object")
         else:
-            keys_spec = txt_spec.get("keys")
-            if keys_spec is not None:
-                if not isinstance(keys_spec, dict):
-                    errors.append("txt_input.keys must be an object")
-                else:
-                    for key_name, decl in keys_spec.items():
-                        normalize = lambda raw: re.sub(
-                            r"[^a-z0-9]+", "_", str(raw).lower()
-                        ).strip("_")
-                        if not re.fullmatch(r"[a-z][a-z0-9_]*", str(key_name)):
-                            errors.append(
-                                f"txt_input key {key_name!r} must be snake_case"
-                            )
-                        if isinstance(decl, str):
-                            decl = {"type": decl}
-                        if not isinstance(decl, dict):
-                            errors.append(
-                                f"txt_input key {key_name!r} must be a string "
-                                "type or an object"
-                            )
-                            continue
-                        value_type = decl.get("type", "text")
-                        if value_type not in ("text", "number", "number_list"):
-                            errors.append(
-                                f"txt_input key {key_name!r} has invalid type "
-                                f"{value_type!r}"
-                            )
-                        aliases = decl.get("aliases", [])
-                        if not isinstance(aliases, list) or any(
-                            not isinstance(alias, str) or not alias.strip()
-                            for alias in aliases
-                        ):
-                            errors.append(
-                                f"txt_input key {key_name!r} aliases must be "
-                                "non-empty strings"
-                            )
-                        elif len({normalize(alias) for alias in aliases}) != len(aliases):
-                            errors.append(
-                                f"txt_input key {key_name!r} has duplicate aliases"
-                            )
-            table_spec = txt_spec.get("table")
-            if table_spec is not None:
-                if not isinstance(table_spec, dict):
-                    errors.append("txt_input.table must be an object")
-                else:
-                    label_column = table_spec.get("label_column")
-                    if not isinstance(label_column, str) or not re.fullmatch(
-                        r"[a-z][a-z0-9_]*", label_column
-                    ):
-                        errors.append(
-                            "txt_input.table.label_column must be a snake_case "
-                            "string"
-                        )
+            for key_name, decl in keys_spec.items():
+                if not re.fullmatch(r"[a-z][a-z0-9_]*", str(key_name)):
+                    errors.append(f"terms key {key_name!r} must be snake_case")
+                if isinstance(decl, str):
+                    decl = {"type": decl}
+                if not isinstance(decl, dict):
+                    errors.append(f"terms key {key_name!r} must be a string type or an object")
+                    continue
+                value_type = decl.get("type", "text")
+                if value_type not in ("text", "number", "number_list", "json_dict"):
+                    errors.append(
+                        f"terms key {key_name!r} has invalid type {value_type!r}"
+                    )
+                if "aliases" in decl:
+                    errors.append(
+                        f"terms key {key_name!r} must not declare aliases; "
+                        "user aliases belong in local_naming.txt"
+                    )
+    table_spec = terms_spec.get("table")
+    if table_spec is not None:
+        if not isinstance(table_spec, dict):
+            errors.append("terms.table must be an object")
+        else:
+            label_column = table_spec.get("label_column")
+            if not isinstance(label_column, str) or not re.fullmatch(
+                r"[a-z][a-z0-9_]*", label_column
+            ):
+                errors.append("terms.table.label_column must be a snake_case string")
+            columns = table_spec.get("columns") or []
+            if not isinstance(columns, list) or not columns or any(
+                not isinstance(col, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", col)
+                for col in columns
+            ):
+                errors.append("terms.table.columns must be a list of snake_case words")
+            row_labels = table_spec.get("row_labels") or []
+            if not isinstance(row_labels, list) or any(
+                not isinstance(item, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", item)
+                for item in row_labels
+            ):
+                errors.append("terms.table.row_labels must be a list of snake_case words")
+    core_terms = {}
+    try:
+        import terms as terms_mod
+        core_terms = terms_mod.load_registry()
+    except Exception:
+        core_terms = {}
+    core_keys = set((core_terms.get("inputs") or {}).keys())
+    for key_name in (terms_spec.get("keys") or {}):
+        if key_name in core_keys:
+            errors.append(f"terms key {key_name!r} collides with a core input key")
+    for token in (tokens_spec or {}).get("scalars", {}) if isinstance(tokens_spec, dict) else {}:
+        if token in (core_terms.get("tokens") or {}).get("scalars", {}):
+            errors.append(f"profile token {token!r} collides with a core token")
+        if not str(token).startswith(str(manifest.get("name", "")).upper() + "_"):
+            errors.append(
+                f"profile token {token!r} must start with "
+                f"{str(manifest.get('name', '')).upper()}_"
+            )
     produced_scalars = set()
     tests_folder = os.path.join(folder, "tests")
     if os.path.isdir(tests_folder):

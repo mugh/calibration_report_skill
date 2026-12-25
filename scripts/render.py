@@ -29,11 +29,8 @@ from compute import normalize_sections, require_release_lock, section_view
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-BASE = os.path.join(ROOT, "assets", "base_template.tex")
-MAX_ROWS = 10
 MAX_RAW_SLOTS = 10
 LATEX_TIMEOUT = 900
-TECTONIC_TIMEOUT = LATEX_TIMEOUT
 XELATEX_PASSES = 2
 XELATEX_DROP_PACKAGES = {"inputenc", "fontenc", "lmodern", "helvet"}
 
@@ -112,15 +109,13 @@ def env_tokens(env, unit):
     """Placeholders for environment raw readings, mean, U, unit, count, res."""
     values = {}
     specs = (
-        ("temperature", "SUHU", "ENV_TEMP", unit),
-        ("humidity", "RH", "ENV_RH", "%RH"),
+        ("temperature", "ENV_TEMPERATURE", unit),
+        ("humidity", "ENV_HUMIDITY", "%RH"),
     )
-    for key, prefix, alias, default_unit in specs:
+    for key, prefix, default_unit in specs:
         block = (env or {}).get(key)
         if not block:
-            entries = {name: "N/A" for name in (
-                "RAW", "MEAN", "U", "UNIT", "N", "RES",
-            )}
+            entries = {name: "N/A" for name in ("RAW", "MEAN", "U", "UNIT", "N", "RES")}
         else:
             dec = block.get("decimals")
             readings = block.get("readings") or []
@@ -138,7 +133,6 @@ def env_tokens(env, unit):
             }
         for name, value in entries.items():
             values[f"{prefix}_{name}"] = value
-            values[f"{alias}_{name}"] = value
     return values
 
 
@@ -148,22 +142,9 @@ def correction_standards(standards):
 
 
 def pick_raw_side(data, point):
-    """Choose the side shown by generic RAW tokens.
-
-    Explicit repeatability source wins. Otherwise use the side that actually
-    has repeats; when both sides repeat, UUT is the default. The report prints
-    RAW_SIDE so the reviewer knows which readings are shown.
-    """
+    """Choose the side shown by generic RAW tokens: the side that repeats."""
     uuts = point.get("uut_readings", [])
     stds = point.get("std_readings", [])
-    sources = [
-        str(comp.get("source") or "")
-        for comp in (data.get("components", []) or [])
-    ]
-    if "uut_repeatability" in sources and len(uuts) > 1:
-        return "UUT", uuts
-    if "std_repeatability" in sources and len(stds) > 1:
-        return "Standard", stds
     if len(uuts) > 1 and len(stds) <= 1:
         return "UUT", uuts
     if len(stds) > 1 and len(uuts) <= 1:
@@ -182,10 +163,10 @@ def instrument_text(standards, roles=None):
         if roles is not None and role not in roles:
             continue
         parts.append(
-            f"{std.get('nama') or '-'} - Nomet : {std.get('nomet') or '-'}"
-            f" - No Cert : {std.get('no_cer') or '-'}"
-            f" - Due date : {fmt_date(std.get('due'))}"
-            f" - traceable through : {std.get('traceable') or '-'}"
+            f"{std.get('name') or '-'} - Asset ID : {std.get('asset_id') or '-'}"
+            f" - Certificate : {std.get('certificate_number') or '-'}"
+            f" - Due date : {fmt_date(std.get('due_date'))}"
+            f" - traceable through : {std.get('traceability') or '-'}"
         )
     return "\n".join(parts) if parts else "N/A"
 
@@ -269,10 +250,6 @@ class ExplicitValue(str):
     """Input text explicitly set to '-' or 'N/A', not a generated fallback."""
 
 
-# Backward-compatible name for callers/tests that use the old marker class.
-ExplicitNA = ExplicitValue
-
-
 def explicit_text(value):
     """Mark explicit '-' / 'N/A' input so preflight can tell it from a default."""
     if isinstance(value, str) and value.strip() in MISSING_MARKERS:
@@ -295,17 +272,23 @@ def input_text(mapping, key, default="-"):
 
 
 def build_values(data, result):
-    uut = data.get("uut", {})
-    uut_res = result.get("uut", {}).get("resolusi")
+    uut = data.get("uut", {}) or {}
+    result_uut = result.get("uut", {}) or {}
+    uut_res = result_uut.get("resolution", uut.get("resolution"))
     conversion = data.get("conversion") or {}
-    unit_source = data.get("unit") or conversion.get("to")
+    unit_source = (
+        data.get("unit")
+        or conversion.get("to")
+        or result_uut.get("unit")
+        or result.get("unit")
+    )
     unit = (
         explicit_text(unit_text(unit_source))
         if unit_source else unit_text("\u00b0C")
     )
     points = result.get("points", [])
     setpoints = ", ".join(f"{p['setpoint']:g}" for p in points)
-    conformity = result.get("conformity", {})
+    conformity = result.get("conformity") or {}
     overall = result.get("overall", "NO_CONFORMITY")
 
     if conformity.get("enabled"):
@@ -332,25 +315,17 @@ def build_values(data, result):
         rule = ""
 
     tolerance = conformity.get("tolerance")
-    tolerance_percent = conformity.get("tolerance_percent")
     if not conformity.get("enabled"):
         tol_text = ""
-    elif tolerance_percent is not None:
-        tol_text = (
-            f"Acceptable tolerance: \u00b1 {tolerance_percent:g}% of setpoint"
-        )
-    elif tolerance is not None:
+    elif isinstance(tolerance, (int, float)) and not isinstance(tolerance, bool):
         tol_text = f"Acceptable tolerance: \u00b1 {tolerance:g} {unit}".strip()
+    elif tolerance not in (None, ""):
+        tol_text = f"Acceptable tolerance: \u00b1 {tolerance}"
     else:
         tol_text = "Acceptable tolerance: -"
 
-    # The report certificate number is assigned by the lab and supplied by the
-    # user. Never derive it from the instrument or a standard certificate.
-    cert_raw = (
-        data.get("cert_no")
-        or (data.get("lab") or {}).get("cert_no")
-    )
-    cert_no = explicit_text(cert_raw) if cert_raw else "-"
+    cert_raw = data.get("certificate_number")
+    certificate_number = explicit_text(cert_raw) if cert_raw else "-"
 
     accreditation = result.get("accreditation") or {}
     show_logo = bool(accreditation.get("show_logo"))
@@ -367,17 +342,13 @@ def build_values(data, result):
     if scope_note and "* Setpoint not part of" not in footnote_joined:
         footnote_joined = (footnote_joined + " " + scope_note).strip()
 
-    # Free-text reference supplied by the user for the report only. It is not
-    # looked up, validated, or used in any calculation.
     extra_reference = data.get("additional_reference")
     if extra_reference in (None, ""):
         extra_reference = uut.get("additional_reference")
     if isinstance(extra_reference, (list, tuple)):
         extra_reference = ", ".join(str(item) for item in extra_reference if item)
-    additional_reference_text = (
-        mark_explicit(
-            extra_reference, str(extra_reference).strip() if extra_reference else "-"
-        )
+    additional_reference_text = mark_explicit(
+        extra_reference, str(extra_reference).strip() if extra_reference else "-"
     )
 
     baro_value = input_text(data, "barometer", "N/A")
@@ -385,84 +356,78 @@ def build_values(data, result):
 
     quantity_raw = data.get("quantity")
     if quantity_raw:
-        besaran_value = explicit_text(quantity_raw)
+        quantity_value = explicit_text(quantity_raw)
     elif (result.get("profile") or "general") != "general" and result.get("quantity"):
-        besaran_value = result.get("quantity")
+        quantity_value = result.get("quantity")
     else:
-        besaran_value = "-"
+        quantity_value = "-"
 
     std_certs = [
-        str(s.get("no_cer"))
+        str(s.get("certificate_number"))
         for s in correction_standards(data.get("standards", []))
-        if s.get("no_cer")
+        if s.get("certificate_number")
     ]
     std_no_cert = ", ".join(std_certs) or "-"
     if std_certs and all(item.strip() in MISSING_MARKERS for item in std_certs):
         std_no_cert = ExplicitValue(std_no_cert)
 
-    referensi_raw = uut.get("referensi")
+    reference_raw = uut.get("reference")
     setpoint_raw = uut.get("setpoint")
     proc_raw = (data.get("lab") or {}).get("procedure")
-    uut_cert_raw = uut.get("no_cer") or uut.get("no_cert")
 
     values = {
-        "NOMET": input_text(uut, "nomet", "-"),
-        "NAMA": input_text(uut, "nama", "-"),
-        "MEREK": input_text(uut, "merek", "-"),
+        "ASSET_ID": input_text(uut, "asset_id", "-"),
+        "INSTRUMENT_NAME": input_text(uut, "instrument_name", "-"),
+        "MANUFACTURER": input_text(uut, "manufacturer", "-"),
+        "MODEL": input_text(uut, "model", "-"),
+        "SERIAL_NUMBER": input_text(uut, "serial_number", "-"),
         "RANGE": input_text(uut, "range", "-"),
         "SETPOINT": (
             explicit_text(setpoint_raw) if setpoint_raw else (setpoints or "-")
         ),
-        "SN": input_text(uut, "sn", "-"),
-        "TIPE": input_text(uut, "tipe", "-"),
-        "RESOLUSI": res_text(uut_res, unit),
-        "REFERENSI": explicit_text(referensi_raw) if referensi_raw else "-",
-        "ADDITIONAL_REFERENCE": additional_reference_text,
-        "REFERENSI_TAMBAHAN": additional_reference_text,
-        "ALAMAT": input_text(uut, "alamat", "-"),
-        "PELANGGAN": input_text(uut, "pelanggan", "-"),
-        "TGL_TERIMA": mark_explicit(
-            uut.get("tanggal_terima"), fmt_date(uut.get("tanggal_terima"))
-        ),
-        "TGL_KAL": mark_explicit(
-            uut.get("tanggal_kalibrasi"), fmt_date(uut.get("tanggal_kalibrasi"))
-        ),
-        "TEKNISI": input_text(uut, "teknisi", "-"),
-        "APPROVER": input_text(uut, "approver", "-"),
-        "LOKASI": input_text(uut, "lokasi", "On Site"),
-        "SUHU": env_text(result.get("environment", {}).get("temperature"), unit),
-        "RH": env_text(result.get("environment", {}).get("humidity"), "%RH"),
-        "BARO": baro_value,
-        "GRAV": grav_value,
-        "BESARAN": besaran_value,
-        "INPUT_TYPE": input_text(data, "input_type", "-"),
+        "RESOLUTION": res_text(uut_res, unit),
         "UNIT": unit,
+        "CALIBRATION_LOCATION": input_text(uut, "calibration_location", "On Site"),
+        "CUSTOMER": input_text(uut, "customer", "-"),
+        "ADDRESS": input_text(uut, "address", "-"),
+        "CALIBRATION_DATE": mark_explicit(
+            uut.get("calibration_date"), fmt_date(uut.get("calibration_date"))
+        ),
+        "RECEIVED_DATE": mark_explicit(
+            uut.get("received_date"), fmt_date(uut.get("received_date"))
+        ),
+        "TECHNICIAN": input_text(uut, "technician", "-"),
+        "APPROVER": input_text(uut, "approver", "-"),
+        "REFERENCE": explicit_text(reference_raw) if reference_raw else "-",
+        "ADDITIONAL_REFERENCE": additional_reference_text,
+        "PROCEDURE": input_text(data.get("lab") or {}, "procedure", "-"),
+        "CERTIFICATE_NUMBER": certificate_number,
+        "BAROMETER": baro_value,
+        "GRAVITATION": grav_value,
+        "FOOTNOTE": explicit_text(footnote_joined),
+        "QUANTITY": quantity_value,
+        "INPUT_TYPE": input_text(data, "input_type", "-"),
         "RESULT_LABEL": "Correction" if result.get("result_mode") == "correction"
                         else "Deviation",
-        "INSTRUMEN": instrument_text(data.get("standards", [])),
-        "INSTRUMEN_KOREKSI": instrument_text(
+        "ENV_TEMPERATURE": env_text(result.get("environment", {}).get("temperature"), unit),
+        "ENV_HUMIDITY": env_text(result.get("environment", {}).get("humidity"), "%RH"),
+        "INSTRUMENTS": instrument_text(data.get("standards", [])),
+        "INSTRUMENTS_CORRECTION": instrument_text(
             data.get("standards", []), roles=("standard",)
         ),
-        "INSTRUMEN_ENV": instrument_text(
+        "INSTRUMENTS_ENVIRONMENT": instrument_text(
             data.get("standards", []), roles=("environment",)
         ),
-        "PROSEDUR": input_text(data.get("lab") or {}, "procedure", "-"),
-        "TOLERANSI": tol_text,
-        "CONFORMITY": conformity_text,
-        "RULE": rule,
-        "FOOTNOTE": explicit_text(footnote_joined),
-        "SCOPE_NOTE": scope_note,
-        "ACCREDITATION_NOTE": scope_note,
-        "DOC_NO": input_text(data.get("lab") or {}, "doc_no", ""),
-        "STD_LIST": ", ".join(
-            str(s.get("nomet"))
+        "STANDARD_LIST": ", ".join(
+            str(s.get("asset_id"))
             for s in correction_standards(data.get("standards", []))
         ),
-        "NO_CERT": cert_no,
-        "CERT_NO": cert_no,
-        "STD_NO_CERT": std_no_cert,
-        "UUT_NO_CERT": explicit_text(uut_cert_raw) if uut_cert_raw else "-",
-        "LOGO": "",
+        "STANDARD_CERTIFICATE_NUMBERS": std_no_cert,
+        "TOLERANCE": tol_text,
+        "CONFORMITY": conformity_text,
+        "DECISION_RULE": rule,
+        "SCOPE_NOTE": scope_note,
+        "ISO17025_LOGO": "",
     }
     values.update(env_tokens(result.get("environment", {}), unit))
     proc_explicit = (
@@ -470,7 +435,7 @@ def build_values(data, result):
     )
     for token, value in (result.get("profile_tokens") or {}).items():
         if (
-            token in ("REFERENSI", "PROSEDUR")
+            token == "PROCEDURE"
             and proc_explicit
             and isinstance(value, str)
             and value.strip() == proc_raw.strip()
@@ -479,7 +444,7 @@ def build_values(data, result):
         values[token] = value
 
     for index, point in enumerate(points, start=1):
-        dec = point.get("decimals", {})
+        dec = point.get("decimals", {}) or {}
         uut_dec = dec.get("uut")
         std_dec = dec.get("std")
         res_dec = dec.get("result")
@@ -497,40 +462,34 @@ def build_values(data, result):
         in_scope = bool(point.get("in_scope"))
         out_marked = show_logo and not in_scope
         values[f"R{index}_NO"] = str(index)
-        values[f"R{index}_SP"] = (
+        values[f"R{index}_SETPOINT"] = (
             ("* " if out_marked else "") + f"{point['setpoint']:g}"
         )
         values[f"R{index}_MARK"] = "*" if out_marked else ""
         values[f"R{index}_IN_SCOPE"] = "Y" if in_scope else "N"
-        values[f"R{index}_STD"] = fmt(point.get("std_mean"), std_dec)
+        values[f"R{index}_STANDARD"] = fmt(point.get("std_mean"), std_dec)
         values[f"R{index}_UUT"] = fmt(point.get("uut_mean"), uut_dec)
         values[f"R{index}_UUT_RAW"] = ", ".join(fmt(x, uut_dec) for x in uuts)
-        values[f"R{index}_STD_RAW"] = ", ".join(fmt(x, std_dec) for x in stds)
-        values[f"R{index}_CORR"] = fmt(point.get("std_correction"), std_dec)
-        values[f"R{index}_CSTD"] = fmt(point.get("std_corrected"), std_dec)
-        values[f"R{index}_RES"] = fmt(point.get("result_value"), res_dec)
-        values[f"R{index}_PCTERR"] = fmt(point.get("pct_error"), 2)
-        values[f"R{index}_PCTERR_SP"] = fmt(point.get("pct_error_setpoint"), 2)
-        values[f"R{index}_PCTERR_STD"] = fmt(point.get("pct_error_std"), 2)
-        values[f"R{index}_PCTERR_UUT"] = fmt(point.get("pct_error_uut"), 2)
-        values[f"R{index}_PCTRES"] = fmt(point.get("pct_result"), 2)
-        values[f"R{index}_PCTRES_SP"] = fmt(point.get("pct_result_setpoint"), 2)
-        values[f"R{index}_PCTRES_STD"] = fmt(point.get("pct_result_std"), 2)
-        values[f"R{index}_PCTRES_UUT"] = fmt(point.get("pct_result_uut"), 2)
-        values[f"R{index}_UNC"] = fmt_u(point.get("U_report_2sf"))
-        values[f"R{index}_TOL"] = fmt(point.get("tolerance"), res_dec)
-        values[f"R{index}_RESO"] = fmt(uut_res, result.get("uut", {}).get("decimals"))
+        values[f"R{index}_STANDARD_RAW"] = ", ".join(fmt(x, std_dec) for x in stds)
+        values[f"R{index}_CORRECTION"] = fmt(point.get("std_correction"), std_dec)
+        values[f"R{index}_STANDARD_CORRECTED"] = fmt(point.get("std_corrected"), std_dec)
+        values[f"R{index}_RESULT"] = fmt(point.get("result_value"), res_dec)
+        values[f"R{index}_ERROR_PERCENT"] = fmt(point.get("error_percent"), 2)
+        values[f"R{index}_UNCERTAINTY"] = fmt_u(point.get("U_report_2sf"))
+        values[f"R{index}_TOLERANCE"] = fmt(point.get("tolerance"), res_dec)
+        values[f"R{index}_RESOLUTION"] = fmt(
+            uut_res, result.get("uut", {}).get("decimals")
+        )
         for slot in range(MAX_RAW_SLOTS):
-            values[f"R{index}_S{slot + 1}"] = (
+            values[f"R{index}_STANDARD_{slot + 1}"] = (
                 fmt(stds[slot], std_dec) if slot < len(stds) else "-"
             )
-            values[f"R{index}_U{slot + 1}"] = (
+            values[f"R{index}_UUT_{slot + 1}"] = (
                 fmt(uuts[slot], uut_dec) if slot < len(uuts) else "-"
             )
-            values[f"R{index}_RAW{slot + 1}"] = (
+            values[f"R{index}_RAW_{slot + 1}"] = (
                 fmt(raw_values[slot], raw_dec) if slot < len(raw_values) else "-"
             )
-
     return values
 
 
@@ -550,8 +509,8 @@ def build_section_values(data, result, index):
         prefix + "LABEL": result.get("label", ""),
         prefix + "QUANTITY": quantity_value,
         prefix + "UNIT": unit_text(result.get("unit")),
-        prefix + "STD_UNIT": unit_text(result.get("std_unit")),
-        prefix + "NO": str(index),
+        prefix + "STANDARD_UNIT": unit_text(result.get("std_unit")),
+        prefix + "NUMBER": str(index),
         prefix + "COUNT": str(len(result.get("points", []))),
         prefix + "RESULT_MODE": result.get("result_mode", ""),
     })
@@ -807,17 +766,20 @@ def prepare_logo(text, template_path, result, data):
     placeholder expands to an empty string.
     """
     accreditation = result.get("accreditation") or {}
+    lab_accred = (data.get("lab") or {}).get("accreditation")
+    if not isinstance(lab_accred, dict):
+        lab_accred = {}
     raw_logo = str(
         accreditation.get("logo_file")
-        or data.get("logo_file")
-        or (data.get("lab") or {}).get("logo_file")
+        or data.get("iso17025_logo_file")
+        or lab_accred.get("logo_file")
         or "logo_iso17025.png"
     )
     show_logo = bool(accreditation.get("show_logo"))
     logo_base = os.path.basename(raw_logo).lower()
     logo_path, logo_source = _resolve_logo_asset(raw_logo)
     uses_logo_token = bool(
-        re.search(r"\{\{(?:S\d+_)?LOGO\}\}", text)
+        re.search(r"\{\{(?:S\d+_)?ISO17025_LOGO\}\}", text)
     )
     info = {
         "logo_file": logo_base,
@@ -832,7 +794,7 @@ def prepare_logo(text, template_path, result, data):
     if uses_logo_token and show_logo and logo_path:
         dest_name = os.path.basename(logo_path)
         width = str(
-            data.get("logo_width")
+            data.get("iso17025_logo_width")
             or accreditation.get("logo_width")
             or "4.2cm"
         ).strip() or "4.2cm"
@@ -1093,7 +1055,7 @@ def render_document(template_path, values, limits, group_limits, section_count,
     )
     logo_tokens = {
         token for token in TOKEN_RE.findall(text)
-        if token == "LOGO" or re.fullmatch(r"S\d+_LOGO", token)
+        if token == "ISO17025_LOGO" or re.fullmatch(r"S\d+_ISO17025_LOGO", token)
     }
     for token in logo_tokens:
         values[token] = logo_latex
@@ -1123,8 +1085,8 @@ def check_raw_warnings(template_tokens, data, points, prefix="", label=""):
     escaped = re.escape(prefix)
     has_raw_tokens = any(
         re.fullmatch(
-            rf"{escaped}R\d+_(S\d+|U\d+|STD_RAW|UUT_RAW|RAW\d+|RAW_SIDE|"
-            rf"RAW_MEAN|RAW_COUNT|RAW_UNIT)",
+            rf"{escaped}R\d+_(STANDARD_\d+|UUT_\d+|STANDARD_RAW|UUT_RAW|RAW_\d+|"
+            rf"RAW_SIDE|RAW_MEAN|RAW_COUNT|RAW_UNIT)",
             token,
         )
         for token in template_tokens
@@ -1138,20 +1100,20 @@ def check_raw_warnings(template_tokens, data, points, prefix="", label=""):
         raw_side, raw_values = pick_raw_side(data, point)
         std_slots = max(
             (int(match.group(1)) for token in template_tokens
-             if (match := re.fullmatch(rf"{escaped}R{index}_S(\d+)", token))),
+             if (match := re.fullmatch(rf"{escaped}R{index}_STANDARD_(\d+)", token))),
             default=0,
         )
         uut_slots = max(
             (int(match.group(1)) for token in template_tokens
-             if (match := re.fullmatch(rf"{escaped}R{index}_U(\d+)", token))),
+             if (match := re.fullmatch(rf"{escaped}R{index}_UUT_(\d+)", token))),
             default=0,
         )
         raw_slots = max(
             (int(match.group(1)) for token in template_tokens
-             if (match := re.fullmatch(rf"{escaped}R{index}_RAW(\d+)", token))),
+             if (match := re.fullmatch(rf"{escaped}R{index}_RAW_(\d+)", token))),
             default=0,
         )
-        has_std_join = f"{prefix}R{index}_STD_RAW" in template_tokens
+        has_std_join = f"{prefix}R{index}_STANDARD_RAW" in template_tokens
         has_uut_join = f"{prefix}R{index}_UUT_RAW" in template_tokens
 
         if raw_slots:
@@ -1164,14 +1126,13 @@ def check_raw_warnings(template_tokens, data, points, prefix="", label=""):
                 warnings.append(
                     f"{label_text}Row {index}: the template has {raw_slots} "
                     f"generic RAW slots but {len(raw_values)} {target} "
-                    f"readings were supplied; only the first {raw_slots} are "
-                    f"shown."
+                    f"readings were supplied; only the first {raw_slots} are shown."
                 )
             if uut_n > 1 and std_n > 1:
                 warnings.append(
                     f"{label_text}Row {index}: both UUT and standard have "
                     f"multiple readings; generic RAW tokens show {raw_side}. "
-                    f"Use explicit R{index}_S#/R{index}_U# tokens to show both."
+                    f"Use explicit R{index}_STANDARD_#/R{index}_UUT_# tokens to show both."
                 )
 
         if uut_n > 1:
@@ -1179,7 +1140,7 @@ def check_raw_warnings(template_tokens, data, points, prefix="", label=""):
                 warnings.append(
                     f"{label_text}Row {index}: {uut_n} UUT readings were "
                     f"averaged, but the template has no UUT raw-reading "
-                    f"placeholder ({{{{R{index}_U1}}}}... or "
+                    f"placeholder ({{{{R{index}_UUT_1}}}}... or "
                     f"{{{{R{index}_UUT_RAW}}}})."
                 )
             elif not has_uut_join and uut_n > uut_slots:
@@ -1194,17 +1155,18 @@ def check_raw_warnings(template_tokens, data, points, prefix="", label=""):
                 warnings.append(
                     f"{label_text}Row {index}: {std_n} standard readings were "
                     f"averaged, but the template has no standard raw-reading "
-                    f"placeholder ({{{{R{index}_S1}}}}... or "
-                    f"{{{{R{index}_STD_RAW}}}})."
+                    f"placeholder ({{{{R{index}_STANDARD_1}}}}... or "
+                    f"{{{{R{index}_STANDARD_RAW}}}})."
                 )
             elif not has_std_join and std_n > std_slots:
                 warnings.append(
                     f"{label_text}Row {index}: the template has {std_slots} "
                     f"standard raw slots but {std_n} readings were supplied; "
                     f"only the first {std_slots} are shown. Add slots or "
-                    f"{{{{R{index}_STD_RAW}}}}."
+                    f"{{{{R{index}_STANDARD_RAW}}}}."
                 )
     return warnings
+
 
 def check_row_warnings(template_tokens, points, prefix, label):
     """Warn when a section has more points than the template has rows."""
@@ -1223,11 +1185,6 @@ def check_row_warnings(template_tokens, points, prefix, label):
 
 def render_multi(args, data, result, common, sections, pdf_path):
     """Render one LaTeX document with section-prefixed tokens S1_, S2_, ..."""
-    if os.path.abspath(args.template) == os.path.abspath(BASE):
-        raise SystemExit(
-            "The base template holds one section. Use a custom .tex template "
-            "with S1_, S2_, ... tokens, or render one section with --section."
-        )
     section_results = result.get("sections") or []
     values = build_values(
         section_view(common, sections[0]), section_results[0]
@@ -1247,19 +1204,19 @@ def render_multi(args, data, result, common, sections, pdf_path):
     )
     for standards in sources:
         for std in standards:
-            key = str(std.get("nomet"))
+            key = str(std.get("asset_id"))
             if key not in seen_standards:
                 seen_standards.add(key)
                 all_standards.append(std)
-    values["INSTRUMEN"] = instrument_text(all_standards)
-    values["INSTRUMEN_KOREKSI"] = instrument_text(all_standards, roles=("standard",))
-    values["INSTRUMEN_ENV"] = instrument_text(all_standards, roles=("environment",))
+    values["INSTRUMENTS"] = instrument_text(all_standards)
+    values["INSTRUMENTS_CORRECTION"] = instrument_text(all_standards, roles=("standard",))
+    values["INSTRUMENTS_ENVIRONMENT"] = instrument_text(all_standards, roles=("environment",))
     resolutions = {
-        (section_result.get("uut") or {}).get("resolusi")
+        (section_result.get("uut") or {}).get("resolution")
         for section_result in section_results
     }
     if len(resolutions) > 1:
-        values["RESOLUSI"] = "Per section"
+        values["RESOLUTION"] = "Per section"
 
     source = load_template(args.template)
     expanded_text, expanded = expand_sections_tex(source, len(sections))
@@ -1267,7 +1224,7 @@ def render_multi(args, data, result, common, sections, pdf_path):
     if not any(re.match(r"S\d+_", token) for token in preview_tokens):
         raise SystemExit(
             "Multi-section template needs section tokens such as "
-            "{{S1_LABEL}}, {{S1_R1_SP}}, {{S2_LABEL}}, or {{S2_R1_UUT}}."
+            "{{S1_LABEL}}, {{S1_R1_SETPOINT}}, {{S2_LABEL}}, or {{S2_R1_UUT}}."
         )
 
     limits = {
@@ -1287,7 +1244,7 @@ def render_multi(args, data, result, common, sections, pdf_path):
     if logo_info.get("logo_token") and logo_info["show_logo"] and not logo_info["logo_found"]:
         warnings.append(
             f"Logo asset {logo_info['logo_file']!r} not found in assets/; "
-            "the {{LOGO}} placeholder was left empty."
+            "the {{ISO17025_LOGO}} placeholder was left empty."
         )
     if not expanded and len(sections) > 1:
         warnings.append(
@@ -1344,8 +1301,8 @@ def main():
     parser.add_argument(
         "--template", default=None,
         help=(
-            "Registry template id or .tex path; default is the profile's "
-            "registered default template (base for general)"
+            "Template id or .tex path; default is the profile's registered "
+            "default (general requires an explicit template)"
         ),
     )
     parser.add_argument("--section", default=None,
@@ -1371,7 +1328,9 @@ def main():
         presentation=data.get("presentation"),
     )
     try:
-        args.template = template_registry.resolve_template_ref(requested_template)
+        args.template = template_registry.resolve_template_ref(
+            requested_template, profile=template_profile
+        )
     except SystemExit:
         args.template = os.path.abspath(requested_template)
     if not str(args.template).lower().endswith(".tex"):
@@ -1416,8 +1375,6 @@ def main():
     points = result.get("points", [])
     if not points:
         raise SystemExit("No computed points to render.")
-    if os.path.abspath(args.template) == os.path.abspath(BASE) and len(points) > MAX_ROWS:
-        raise SystemExit(f"Base template fits {MAX_ROWS} points; got {len(points)}.")
 
     source = load_template(args.template)
     _, expanded = expand_sections_tex(source, 1)
@@ -1441,7 +1398,7 @@ def main():
     if logo_info.get("logo_token") and logo_info["show_logo"] and not logo_info["logo_found"]:
         warnings.append(
             f"Logo asset {logo_info['logo_file']!r} not found in assets/; "
-            "the {{LOGO}} placeholder was left empty."
+            "the {{ISO17025_LOGO}} placeholder was left empty."
         )
     template_tokens = rendered["template_tokens"]
     warnings.extend(check_raw_warnings(

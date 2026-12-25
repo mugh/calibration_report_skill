@@ -1,50 +1,62 @@
 {
   "profile": "general",
-  "cert_no": "KAL-2026-001",
+  "certificate_number": "KAL-2026-001",
   "uut": {
-    "nomet": "MM-1",
-    "nama": "Digital Multimeter",
-    "merek": "Fluke",
-    "tipe": "8846A",
-    "sn": "123",
+    "asset_id": "MM-1",
+    "instrument_name": "Digital Multimeter",
+    "manufacturer": "Fluke",
+    "model": "8846A",
+    "serial_number": "123",
     "range": "Multi",
-    "tanggal_kalibrasi": "2026-12-16",
-    "teknisi": "Technician",
+    "calibration_date": "2026-12-16",
+    "technician": "Technician",
     "approver": "Approver"
   },
   "standards": [
     {
-      "nomet": "SV-1",
-      "nama": "Calibrator V",
+      "asset_id": "SV-1",
+      "name": "Calibrator V",
       "role": "standard",
       "unit": "V",
-      "due": "2027-01-01",
+      "due_date": "2027-01-01",
       "allowed": "Y",
-      "resolusi": 0.001,
-      "cert_U": 0.01,
+      "resolution": 0.001,
+      "cert_u": 0.01,
       "cert_k": 2,
       "drift": 0.001,
-      "traceable": "KAN",
+      "traceability": "KAN",
       "corrections": [
-        {"setpoint": 0, "koreksi": 0},
-        {"setpoint": 100, "koreksi": 0.02}
+        {
+          "setpoint": 0,
+          "correction": 0
+        },
+        {
+          "setpoint": 100,
+          "correction": 0.02
+        }
       ]
     },
     {
-      "nomet": "SA-1",
-      "nama": "Calibrator A",
+      "asset_id": "SA-1",
+      "name": "Calibrator A",
       "role": "standard",
       "unit": "A",
-      "due": "2027-01-01",
+      "due_date": "2027-01-01",
       "allowed": "Y",
-      "resolusi": 0.0001,
-      "cert_U": 0.001,
+      "resolution": 0.0001,
+      "cert_u": 0.001,
       "cert_k": 2,
       "drift": 0.0001,
-      "traceable": "KAN",
+      "traceability": "KAN",
       "corrections": [
-        {"setpoint": 0, "koreksi": 0},
-        {"setpoint": 10, "koreksi": 0.002}
+        {
+          "setpoint": 0,
+          "correction": 0
+        },
+        {
+          "setpoint": 10,
+          "correction": 0.002
+        }
       ]
     }
   ],
@@ -54,34 +66,72 @@
       "label": "DC Voltage",
       "quantity": "Voltage",
       "unit": "V",
-      "resolusi": 0.01,
+      "resolution": 0.01,
       "input_type": "DCV",
       "standards": [
         {
-          "nomet": "SV-1",
-          "nama": "Calibrator V",
+          "asset_id": "SV-1",
+          "name": "Calibrator V",
           "role": "standard",
           "unit": "V",
-          "due": "2027-01-01",
+          "due_date": "2027-01-01",
           "allowed": "Y",
-          "resolusi": 0.001,
-          "cert_U": 0.01,
+          "resolution": 0.001,
+          "cert_u": 0.01,
           "cert_k": 2,
           "drift": 0.001,
-          "traceable": "KAN",
+          "traceability": "KAN",
           "corrections": [
-            {"setpoint": 0, "koreksi": 0},
-            {"setpoint": 100, "koreksi": 0.02}
+            {
+              "setpoint": 0,
+              "correction": 0
+            },
+            {
+              "setpoint": 100,
+              "correction": 0.02
+            }
           ]
         }
       ],
       "points": [
-        {"setpoint": 0, "uut": [0.005], "std": [0]},
-        {"setpoint": 100, "uut": [100.03], "std": [100]}
+        {
+          "setpoint": 0,
+          "uut": [
+            0.005
+          ],
+          "std": [
+            0
+          ]
+        },
+        {
+          "setpoint": 100,
+          "uut": [
+            100.03
+          ],
+          "std": [
+            100
+          ]
+        }
       ],
       "components": [
-        {"name": "Resolution UUT", "source": "uut_resolution", "type": "B"},
-        {"name": "Certificate standard", "source": "std_cert", "nomet": "SV-1", "type": "B"}
+        {
+          "name": "Resolution UUT",
+          "type": "B",
+          "c": 1,
+          "dof": "inf",
+          "value": "uut.resolution/2",
+          "divisor": "sqrt(3)",
+          "domain": "uut"
+        },
+        {
+          "name": "Certificate standard",
+          "type": "B",
+          "c": 1,
+          "dof": "inf",
+          "value": "std.cert_u",
+          "divisor": "std.cert_k",
+          "domain": "std"
+        }
       ]
     },
     {
@@ -89,34 +139,72 @@
       "label": "DC Current",
       "quantity": "Current",
       "unit": "A",
-      "resolusi": 0.0001,
+      "resolution": 0.0001,
       "input_type": "DCA",
       "standards": [
         {
-          "nomet": "SA-1",
-          "nama": "Calibrator A",
+          "asset_id": "SA-1",
+          "name": "Calibrator A",
           "role": "standard",
           "unit": "A",
-          "due": "2027-01-01",
+          "due_date": "2027-01-01",
           "allowed": "Y",
-          "resolusi": 0.0001,
-          "cert_U": 0.001,
+          "resolution": 0.0001,
+          "cert_u": 0.001,
           "cert_k": 2,
           "drift": 0.0001,
-          "traceable": "KAN",
+          "traceability": "KAN",
           "corrections": [
-            {"setpoint": 0, "koreksi": 0},
-            {"setpoint": 10, "koreksi": 0.002}
+            {
+              "setpoint": 0,
+              "correction": 0
+            },
+            {
+              "setpoint": 10,
+              "correction": 0.002
+            }
           ]
         }
       ],
       "points": [
-        {"setpoint": 0, "uut": [0.0002], "std": [0]},
-        {"setpoint": 10, "uut": [10.004], "std": [10]}
+        {
+          "setpoint": 0,
+          "uut": [
+            0.0002
+          ],
+          "std": [
+            0
+          ]
+        },
+        {
+          "setpoint": 10,
+          "uut": [
+            10.004
+          ],
+          "std": [
+            10
+          ]
+        }
       ],
       "components": [
-        {"name": "Resolution UUT", "source": "uut_resolution", "type": "B"},
-        {"name": "Certificate standard", "source": "std_cert", "nomet": "SA-1", "type": "B"}
+        {
+          "name": "Resolution UUT",
+          "type": "B",
+          "c": 1,
+          "dof": "inf",
+          "value": "uut.resolution/2",
+          "divisor": "sqrt(3)",
+          "domain": "uut"
+        },
+        {
+          "name": "Certificate standard",
+          "type": "B",
+          "c": 1,
+          "dof": "inf",
+          "value": "std.cert_u",
+          "divisor": "std.cert_k",
+          "domain": "std"
+        }
       ]
     }
   ]

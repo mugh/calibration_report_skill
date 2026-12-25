@@ -1,0 +1,1047 @@
+{
+  "version": 1,
+  "description": "Single source of canonical core terms: TXT/JSON input keys, structured object fields, and template placeholders. English only; user aliases live in local_naming.txt.",
+  "inputs": {
+    "asset_id": {
+      "kind": "text",
+      "target": "uut.asset_id",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ASSET_ID"
+      ],
+      "description": "Instrument identifier (asset / meter number)."
+    },
+    "instrument_name": {
+      "kind": "text",
+      "target": "uut.instrument_name",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "INSTRUMENT_NAME"
+      ],
+      "description": "Instrument name."
+    },
+    "manufacturer": {
+      "kind": "text",
+      "target": "uut.manufacturer",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "MANUFACTURER"
+      ],
+      "description": "Instrument manufacturer."
+    },
+    "model": {
+      "kind": "text",
+      "target": "uut.model",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "MODEL"
+      ],
+      "description": "Instrument model / type."
+    },
+    "serial_number": {
+      "kind": "text",
+      "target": "uut.serial_number",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "SERIAL_NUMBER"
+      ],
+      "description": "Instrument serial number."
+    },
+    "range": {
+      "kind": "text",
+      "target": "uut.range",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "RANGE"
+      ],
+      "description": "Instrument range / capacity."
+    },
+    "resolution": {
+      "kind": "number",
+      "target": "uut.resolution",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "RESOLUTION"
+      ],
+      "description": "Instrument resolution in the UUT unit."
+    },
+    "setpoint": {
+      "kind": "text",
+      "target": "uut.setpoint",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "SETPOINT"
+      ],
+      "description": "Explicit setpoint text shown in the report."
+    },
+    "calibration_location": {
+      "kind": "text",
+      "target": "uut.calibration_location",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "CALIBRATION_LOCATION"
+      ],
+      "description": "Calibration location."
+    },
+    "customer": {
+      "kind": "text",
+      "target": "uut.customer",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "CUSTOMER"
+      ],
+      "description": "Customer name."
+    },
+    "address": {
+      "kind": "text",
+      "target": "uut.address",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ADDRESS"
+      ],
+      "description": "Customer address."
+    },
+    "reference": {
+      "kind": "text",
+      "target": "uut.reference",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "REFERENCE"
+      ],
+      "description": "Reference document."
+    },
+    "calibration_date": {
+      "kind": "date",
+      "target": "uut.calibration_date",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "CALIBRATION_DATE"
+      ],
+      "description": "Calibration date (ISO YYYY-MM-DD)."
+    },
+    "received_date": {
+      "kind": "date",
+      "target": "uut.received_date",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "RECEIVED_DATE"
+      ],
+      "description": "Date the instrument was received (ISO YYYY-MM-DD)."
+    },
+    "technician": {
+      "kind": "text",
+      "target": "uut.technician",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "TECHNICIAN"
+      ],
+      "description": "Calibrated by."
+    },
+    "approver": {
+      "kind": "text",
+      "target": "uut.approver",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "APPROVER"
+      ],
+      "description": "Approved by."
+    },
+    "uut": {
+      "kind": "json_dict",
+      "target": "uut",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [],
+      "description": "Structured UUT object."
+    },
+    "certificate_number": {
+      "kind": "text",
+      "target": "certificate_number",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "CERTIFICATE_NUMBER"
+      ],
+      "description": "Report certificate number supplied by the user."
+    },
+    "additional_reference": {
+      "kind": "text",
+      "target": "additional_reference",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ADDITIONAL_REFERENCE"
+      ],
+      "description": "Free-text additional reference (report only)."
+    },
+    "procedure": {
+      "kind": "text",
+      "target": "lab.procedure",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "PROCEDURE"
+      ],
+      "description": "Reference procedure (resolved document code)."
+    },
+    "barometer": {
+      "kind": "text",
+      "target": "barometer",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "BAROMETER"
+      ],
+      "description": "Barometer display value (environment block)."
+    },
+    "gravitation": {
+      "kind": "text",
+      "target": "gravitation",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "GRAVITATION"
+      ],
+      "description": "Gravitation display value (environment block)."
+    },
+    "footnote": {
+      "kind": "text",
+      "target": "footnote",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "FOOTNOTE"
+      ],
+      "description": "Extra footnote for page 1."
+    },
+    "iso17025_logo_file": {
+      "kind": "text",
+      "target": "iso17025_logo_file",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ISO17025_LOGO"
+      ],
+      "description": "Accreditation logo asset file under assets/."
+    },
+    "iso17025_logo_width": {
+      "kind": "text",
+      "target": "iso17025_logo_width",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ISO17025_LOGO"
+      ],
+      "description": "LaTeX width for the accreditation logo."
+    },
+    "profile": {
+      "kind": "text",
+      "target": "profile",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [],
+      "description": "Profile name (default general)."
+    },
+    "template": {
+      "kind": "text",
+      "target": "template",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [],
+      "description": "Template id or path."
+    },
+    "presentation": {
+      "kind": "text",
+      "target": "presentation",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [],
+      "description": "Profile presentation variant."
+    },
+    "quantity": {
+      "kind": "text",
+      "target": "quantity",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "QUANTITY"
+      ],
+      "description": "Measured quantity caption."
+    },
+    "input_type": {
+      "kind": "text",
+      "target": "input_type",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "INPUT_TYPE"
+      ],
+      "description": "Input type caption."
+    },
+    "unit": {
+      "kind": "text",
+      "target": "unit",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "UNIT"
+      ],
+      "description": "UUT unit."
+    },
+    "result_mode": {
+      "kind": "enum",
+      "values": [
+        "deviation",
+        "correction"
+      ],
+      "target": "result_mode",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "RESULT_LABEL"
+      ],
+      "description": "deviation or correction."
+    },
+    "correction_method": {
+      "kind": "enum",
+      "values": [
+        "linear",
+        "nearest"
+      ],
+      "target": "correction_method",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [],
+      "description": "linear or nearest."
+    },
+    "label": {
+      "kind": "text",
+      "target": "label",
+      "scopes": [
+        "section"
+      ],
+      "tokens": [],
+      "description": "Section label."
+    },
+    "env_temperature": {
+      "kind": "number_list",
+      "target": "environment.temperature.readings",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ENV_TEMPERATURE",
+        "ENV_TEMPERATURE_RAW",
+        "ENV_TEMPERATURE_MEAN",
+        "ENV_TEMPERATURE_U",
+        "ENV_TEMPERATURE_UNIT",
+        "ENV_TEMPERATURE_N",
+        "ENV_TEMPERATURE_RES"
+      ],
+      "description": "Room temperature readings."
+    },
+    "env_temperature_unit": {
+      "kind": "text",
+      "target": "environment.temperature.unit",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ENV_TEMPERATURE_UNIT"
+      ],
+      "description": "Temperature unit (default deg C)."
+    },
+    "env_temperature_resolution": {
+      "kind": "number",
+      "target": "environment.temperature.resolution",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ENV_TEMPERATURE_RES"
+      ],
+      "description": "Temperature instrument resolution."
+    },
+    "env_temperature_cert_u": {
+      "kind": "number",
+      "target": "environment.temperature.cert_u",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ENV_TEMPERATURE_U"
+      ],
+      "description": "Temperature certificate expanded uncertainty."
+    },
+    "env_temperature_cert_k": {
+      "kind": "number",
+      "target": "environment.temperature.cert_k",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [],
+      "description": "Temperature certificate coverage factor."
+    },
+    "env_humidity": {
+      "kind": "number_list",
+      "target": "environment.humidity.readings",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ENV_HUMIDITY",
+        "ENV_HUMIDITY_RAW",
+        "ENV_HUMIDITY_MEAN",
+        "ENV_HUMIDITY_U",
+        "ENV_HUMIDITY_UNIT",
+        "ENV_HUMIDITY_N",
+        "ENV_HUMIDITY_RES"
+      ],
+      "description": "Room humidity readings."
+    },
+    "env_humidity_unit": {
+      "kind": "text",
+      "target": "environment.humidity.unit",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ENV_HUMIDITY_UNIT"
+      ],
+      "description": "Humidity unit (default %RH)."
+    },
+    "env_humidity_resolution": {
+      "kind": "number",
+      "target": "environment.humidity.resolution",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ENV_HUMIDITY_RES"
+      ],
+      "description": "Humidity instrument resolution."
+    },
+    "env_humidity_cert_u": {
+      "kind": "number",
+      "target": "environment.humidity.cert_u",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "ENV_HUMIDITY_U"
+      ],
+      "description": "Humidity certificate expanded uncertainty."
+    },
+    "env_humidity_cert_k": {
+      "kind": "number",
+      "target": "environment.humidity.cert_k",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [],
+      "description": "Humidity certificate coverage factor."
+    },
+    "standards": {
+      "kind": "standards",
+      "target": "standards",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "INSTRUMENTS",
+        "INSTRUMENTS_CORRECTION",
+        "STANDARD_LIST",
+        "STANDARD_CERTIFICATE_NUMBERS"
+      ],
+      "description": "Standards and their certificate data."
+    },
+    "environment_instruments": {
+      "kind": "env_instruments",
+      "target": "environment_instruments",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "INSTRUMENTS",
+        "INSTRUMENTS_ENVIRONMENT"
+      ],
+      "description": "Environment recorder instruments."
+    },
+    "components": {
+      "kind": "json_list",
+      "target": "components",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [],
+      "description": "User-supplied uncertainty components."
+    },
+    "cmc": {
+      "kind": "json_list",
+      "target": "cmc",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [],
+      "description": "CMC ranges in the UUT unit."
+    },
+    "conformity": {
+      "kind": "json_dict",
+      "target": "conformity",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "CONFORMITY",
+        "DECISION_RULE",
+        "TOLERANCE"
+      ],
+      "description": "Conformity object: enabled, tolerance, mode, guard, rule_text."
+    },
+    "tolerance": {
+      "kind": "tolerance",
+      "target": "conformity",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "TOLERANCE"
+      ],
+      "description": "Conformity tolerance shorthand (number or expression)."
+    },
+    "conversion": {
+      "kind": "json_dict",
+      "target": "conversion",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [],
+      "description": "Explicit standard -> UUT conversion: from, to, factor, optional offset; conversion.to must equal unit."
+    },
+    "lab": {
+      "kind": "json_dict",
+      "target": "lab",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [],
+      "description": "Laboratory metadata: procedure, accreditation."
+    },
+    "options": {
+      "kind": "json_dict",
+      "target": "options",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [],
+      "description": "Engine options."
+    },
+    "points": {
+      "kind": "json_list",
+      "target": "points",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [],
+      "description": "Measurement points in JSON form."
+    }
+  },
+  "component_fields": {
+    "name": {
+      "required": true,
+      "description": "Free label of the uncertainty component."
+    },
+    "type": {
+      "required": true,
+      "kind": "enum",
+      "values": [
+        "A",
+        "B"
+      ],
+      "description": "Type A or B."
+    },
+    "value": {
+      "required": true,
+      "kind": "expression",
+      "description": "Numeric value or expression in the component domain."
+    },
+    "divisor": {
+      "required": true,
+      "kind": "expression",
+      "description": "Divisor applied to value, from the user's document."
+    },
+    "c": {
+      "required": true,
+      "kind": "expression",
+      "description": "Sensitivity coefficient."
+    },
+    "dof": {
+      "required": true,
+      "kind": "expression",
+      "description": "Degrees of freedom; number, expression, or inf."
+    },
+    "domain": {
+      "required": false,
+      "kind": "enum",
+      "values": [
+        "uut",
+        "std"
+      ],
+      "description": "Value domain; required when unit conversion is active."
+    },
+    "standard": {
+      "required": false,
+      "kind": "text",
+      "description": "Standard asset_id when the expression refers to a standard and several standards exist."
+    }
+  },
+  "expression": {
+    "functions": [
+      "sqrt",
+      "abs",
+      "stdev",
+      "mean",
+      "n"
+    ],
+    "component_names": [
+      "setpoint",
+      "reading",
+      "range",
+      "uut",
+      "std"
+    ],
+    "tolerance_names": [
+      "standard",
+      "setpoint",
+      "uut"
+    ],
+    "percent_bases": [
+      "standard",
+      "setpoint",
+      "uut"
+    ],
+    "percent_default_basis": "standard"
+  },
+  "table": {
+    "max_slots": 10,
+    "columns": {
+      "setpoint": {
+        "description": "Setpoint column."
+      },
+      "uut": {
+        "description": "UUT reading column(s); numbered uut1..uut10."
+      },
+      "standard": {
+        "description": "Standard reading column(s); numbered standard1..standard10."
+      }
+    }
+  },
+  "tokens": {
+    "scalars": {
+      "ASSET_ID": "uut.asset_id",
+      "INSTRUMENT_NAME": "uut.instrument_name",
+      "MANUFACTURER": "uut.manufacturer",
+      "MODEL": "uut.model",
+      "SERIAL_NUMBER": "uut.serial_number",
+      "RANGE": "uut.range",
+      "SETPOINT": "uut.setpoint or setpoint list",
+      "RESOLUTION": "uut.resolution with unit",
+      "UNIT": "UUT unit",
+      "CALIBRATION_LOCATION": "uut.calibration_location",
+      "CUSTOMER": "uut.customer",
+      "ADDRESS": "uut.address",
+      "CALIBRATION_DATE": "uut.calibration_date",
+      "RECEIVED_DATE": "uut.received_date",
+      "TECHNICIAN": "uut.technician",
+      "APPROVER": "uut.approver",
+      "REFERENCE": "uut.reference",
+      "ADDITIONAL_REFERENCE": "additional_reference",
+      "PROCEDURE": "lab.procedure",
+      "CERTIFICATE_NUMBER": "certificate_number",
+      "BAROMETER": "barometer",
+      "GRAVITATION": "gravitation",
+      "FOOTNOTE": "footnote plus result warnings",
+      "QUANTITY": "quantity",
+      "INPUT_TYPE": "input_type",
+      "RESULT_LABEL": "Deviation or Correction",
+      "ENV_TEMPERATURE": "temperature mean and U",
+      "ENV_TEMPERATURE_RAW": "temperature raw readings",
+      "ENV_TEMPERATURE_MEAN": "temperature mean",
+      "ENV_TEMPERATURE_U": "temperature reported U",
+      "ENV_TEMPERATURE_UNIT": "temperature unit",
+      "ENV_TEMPERATURE_N": "temperature reading count",
+      "ENV_TEMPERATURE_RES": "temperature instrument resolution",
+      "ENV_HUMIDITY": "humidity mean and U",
+      "ENV_HUMIDITY_RAW": "humidity raw readings",
+      "ENV_HUMIDITY_MEAN": "humidity mean",
+      "ENV_HUMIDITY_U": "humidity reported U",
+      "ENV_HUMIDITY_UNIT": "humidity unit",
+      "ENV_HUMIDITY_N": "humidity reading count",
+      "ENV_HUMIDITY_RES": "humidity instrument resolution",
+      "INSTRUMENTS": "all instruments list",
+      "INSTRUMENTS_CORRECTION": "correction standards list",
+      "INSTRUMENTS_ENVIRONMENT": "environment instruments list",
+      "STANDARD_LIST": "comma-joined standard asset ids",
+      "STANDARD_CERTIFICATE_NUMBERS": "comma-joined standard certificate numbers",
+      "TOLERANCE": "acceptable tolerance text",
+      "CONFORMITY": "PASS/FAIL statement",
+      "DECISION_RULE": "decision rule text",
+      "SCOPE_NOTE": "accreditation scope note",
+      "ISO17025_LOGO": "accreditation logo image"
+    },
+    "row_fields": {
+      "NO": "point number",
+      "SETPOINT": "setpoint",
+      "MARK": "out-of-scope marker",
+      "IN_SCOPE": "Y or N",
+      "STANDARD": "standard mean",
+      "UUT": "UUT mean",
+      "CORRECTION": "total standard correction",
+      "STANDARD_CORRECTED": "corrected standard mean",
+      "RESULT": "deviation or correction per result_mode",
+      "ERROR_PERCENT": "absolute deviation as percent of the tolerance basis",
+      "UNCERTAINTY": "reported U, 2 significant figures",
+      "TOLERANCE": "tolerance for the point",
+      "RESOLUTION": "UUT resolution",
+      "STANDARD_RAW": "all standard readings comma-joined",
+      "UUT_RAW": "all UUT readings comma-joined",
+      "RAW_SIDE": "UUT or Standard",
+      "RAW_COUNT": "number of readings shown",
+      "RAW_MEAN": "mean of selected side",
+      "RAW_UNIT": "display unit"
+    },
+    "raw_slot_groups": {
+      "STANDARD": 10,
+      "UUT": 10,
+      "RAW": 10
+    },
+    "section_fields": {
+      "ID": "section id",
+      "LABEL": "section label",
+      "QUANTITY": "section quantity",
+      "UNIT": "section UUT unit",
+      "STANDARD_UNIT": "section standard unit",
+      "NUMBER": "section number",
+      "COUNT": "number of points",
+      "RESULT_MODE": "deviation or correction"
+    }
+  },
+  "units": {
+    "V": {
+      "dimension": "voltage",
+      "scale": 1,
+      "offset": 0,
+      "aliases": [
+        "v",
+        "volt",
+        "volts",
+        "volt dc",
+        "v dc",
+        "vdc"
+      ]
+    },
+    "mV": {
+      "dimension": "voltage",
+      "scale": 0.001,
+      "offset": 0,
+      "aliases": [
+        "mv",
+        "millivolt",
+        "millivolts"
+      ]
+    },
+    "uV": {
+      "dimension": "voltage",
+      "scale": 1e-06,
+      "offset": 0,
+      "aliases": [
+        "uv",
+        "µv",
+        "μv",
+        "microvolt",
+        "microvolts"
+      ]
+    },
+    "kV": {
+      "dimension": "voltage",
+      "scale": 1000.0,
+      "offset": 0,
+      "aliases": [
+        "kv",
+        "kilovolt",
+        "kilovolts"
+      ]
+    },
+    "A": {
+      "dimension": "current",
+      "scale": 1,
+      "offset": 0,
+      "aliases": [
+        "a",
+        "amp",
+        "amps",
+        "ampere",
+        "amperes"
+      ]
+    },
+    "mA": {
+      "dimension": "current",
+      "scale": 0.001,
+      "offset": 0,
+      "aliases": [
+        "ma",
+        "milliamp",
+        "milliamps",
+        "milliampere",
+        "milliamperes"
+      ]
+    },
+    "uA": {
+      "dimension": "current",
+      "scale": 1e-06,
+      "offset": 0,
+      "aliases": [
+        "ua",
+        "µa",
+        "μa",
+        "microamp",
+        "microamps",
+        "microampere",
+        "microamperes"
+      ]
+    },
+    "kA": {
+      "dimension": "current",
+      "scale": 1000.0,
+      "offset": 0,
+      "aliases": [
+        "ka",
+        "kiloamp",
+        "kiloamps",
+        "kiloampere",
+        "kiloamperes"
+      ]
+    },
+    "ohm": {
+      "dimension": "resistance",
+      "scale": 1,
+      "offset": 0,
+      "aliases": [
+        "ohm",
+        "ohms",
+        "Ω",
+        "Ω"
+      ]
+    },
+    "mohm": {
+      "dimension": "resistance",
+      "scale": 0.001,
+      "offset": 0,
+      "aliases": [
+        "mohm",
+        "milliohm",
+        "milliohms",
+        "mΩ",
+        "mΩ"
+      ]
+    },
+    "kohm": {
+      "dimension": "resistance",
+      "scale": 1000.0,
+      "offset": 0,
+      "aliases": [
+        "kohm",
+        "kiloohm",
+        "kiloohms",
+        "kΩ",
+        "kΩ"
+      ]
+    },
+    "deg C": {
+      "dimension": "temperature",
+      "scale": 1.0,
+      "offset": 273.15,
+      "aliases": [
+        "deg c",
+        "degc",
+        "°c",
+        "ºc",
+        "℃",
+        "c",
+        "celsius",
+        "celcius"
+      ]
+    },
+    "deg F": {
+      "dimension": "temperature",
+      "scale": 0.5555555555555556,
+      "offset": 255.3722222222222,
+      "aliases": [
+        "deg f",
+        "degf",
+        "°f",
+        "ºf",
+        "℉",
+        "f",
+        "fahrenheit"
+      ]
+    },
+    "K": {
+      "dimension": "temperature",
+      "scale": 1.0,
+      "offset": 0,
+      "aliases": [
+        "k",
+        "kelvin"
+      ]
+    },
+    "Hz": {
+      "dimension": "frequency",
+      "scale": 1,
+      "offset": 0,
+      "aliases": [
+        "hz",
+        "hertz"
+      ]
+    },
+    "kHz": {
+      "dimension": "frequency",
+      "scale": 1000.0,
+      "offset": 0,
+      "aliases": [
+        "khz",
+        "kilohertz"
+      ]
+    },
+    "MHz": {
+      "dimension": "frequency",
+      "scale": 1000000.0,
+      "offset": 0,
+      "aliases": [
+        "mhz",
+        "megahertz"
+      ]
+    },
+    "s": {
+      "dimension": "time",
+      "scale": 1,
+      "offset": 0,
+      "aliases": [
+        "s",
+        "sec",
+        "secs",
+        "second",
+        "seconds"
+      ]
+    },
+    "ms": {
+      "dimension": "time",
+      "scale": 0.001,
+      "offset": 0,
+      "aliases": [
+        "ms",
+        "millisecond",
+        "milliseconds"
+      ]
+    },
+    "us": {
+      "dimension": "time",
+      "scale": 1e-06,
+      "offset": 0,
+      "aliases": [
+        "us",
+        "µs",
+        "μs",
+        "microsecond",
+        "microseconds"
+      ]
+    },
+    "min": {
+      "dimension": "time",
+      "scale": 60,
+      "offset": 0,
+      "aliases": [
+        "min",
+        "minute",
+        "minutes"
+      ]
+    },
+    "h": {
+      "dimension": "time",
+      "scale": 3600,
+      "offset": 0,
+      "aliases": [
+        "h",
+        "hr",
+        "hour",
+        "hours"
+      ]
+    }
+  }
+}

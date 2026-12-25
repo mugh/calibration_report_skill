@@ -21,6 +21,16 @@ import subprocess
 import sys
 from datetime import date
 
+import terms
+from engine import (
+    FormulaError,
+    find_standard,
+    resolve_component,
+    explicit_tolerance_bases,
+    basis_reference,
+    eval_tolerance_value,
+)
+
 
 # ---------------------------------------------------------------- numbers
 
@@ -61,139 +71,6 @@ def fmt_num(value, decimals=None):
     if decimals is None:
         return f"{value:g}"
     return f"{value:.{decimals}f}"
-
-
-# ---------------------------------------------------------------- drift formula
-
-class FormulaError(ValueError):
-    pass
-
-
-def eval_drift_formula(expr, rdg, rng):
-    """Evaluate a drift bound formula in the standard's own unit.
-
-    Supports numbers, + - * / ^, parentheses, postfix %, RDG and Range.
-    RDG is the standard reading at the setpoint; Range is the maximum
-    standard setpoint used for the calibration. A literal N% means N/100:
-    0.007% = 0.00007, not 0.07.
-    """
-    if not isinstance(expr, str) or not expr.strip():
-        raise FormulaError("empty formula")
-    text = re.sub(r"\s+", "", expr)
-    tokens = []
-    i = 0
-    while i < len(text):
-        ch = text[i]
-        if ch.isdigit() or ch == ".":
-            match = re.match(r"(?:\d+(?:\.\d*)?|\.\d+)", text[i:])
-            if not match:
-                raise FormulaError(f"bad number at position {i}")
-            tokens.append(("NUM", float(match.group(0))))
-            i += len(match.group(0))
-        elif ch.isalpha() or ch == "_":
-            match = re.match(r"[A-Za-z_][A-Za-z0-9_]*", text[i:])
-            tokens.append(("ID", match.group(0)))
-            i += len(match.group(0))
-        elif ch in "+-*/^()%":
-            tokens.append(("OP", ch))
-            i += 1
-        else:
-            raise FormulaError(f"unexpected character {ch!r}")
-    if not tokens:
-        raise FormulaError("empty formula")
-    pos = 0
-
-    def peek():
-        return tokens[pos] if pos < len(tokens) else (None, None)
-
-    def take():
-        nonlocal pos
-        token = peek()
-        pos += 1
-        return token
-
-    def parse_expr():
-        value = parse_term()
-        while True:
-            kind, token = peek()
-            if kind == "OP" and token in ("+", "-"):
-                take()
-                rhs = parse_term()
-                value = value + rhs if token == "+" else value - rhs
-            else:
-                return value
-
-    def parse_term():
-        value = parse_unary()
-        while True:
-            kind, token = peek()
-            if kind == "OP" and token in ("*", "/"):
-                take()
-                rhs = parse_unary()
-                if token == "*":
-                    value *= rhs
-                else:
-                    if rhs == 0:
-                        raise FormulaError("division by zero")
-                    value /= rhs
-            else:
-                return value
-
-    def parse_unary():
-        kind, token = peek()
-        if kind == "OP" and token in ("+", "-"):
-            take()
-            value = parse_unary()
-            return value if token == "+" else -value
-        return parse_power()
-
-    def parse_power():
-        value = parse_postfix()
-        kind, token = peek()
-        if kind == "OP" and token == "^":
-            take()
-            value = value ** parse_unary()
-        return value
-
-    def parse_postfix():
-        value = parse_primary()
-        while True:
-            kind, token = peek()
-            if kind == "OP" and token == "%":
-                take()
-                value /= 100.0
-            else:
-                return value
-
-    def parse_primary():
-        kind, token = take()
-        if kind == "NUM":
-            return token
-        if kind == "ID":
-            name = token.upper()
-            if name == "RDG":
-                if rdg is None:
-                    raise FormulaError("RDG value is missing")
-                return float(rdg)
-            if name == "RANGE":
-                if rng is None:
-                    raise FormulaError("Range value is missing")
-                return float(rng)
-            raise FormulaError(
-                f"unknown name {token!r}; only RDG and Range are supported"
-            )
-        if kind == "OP" and token == "(":
-            value = parse_expr()
-            close_kind, close_token = take()
-            if close_kind != "OP" or close_token != ")":
-                raise FormulaError("missing ')'")
-            return value
-        raise FormulaError("unexpected token")
-
-    value = parse_expr()
-    if pos != len(tokens):
-        raise FormulaError("unexpected trailing token")
-    return value
 
 
 # ---------------------------------------------------------------- Student t
@@ -301,7 +178,7 @@ def _clean_correction_points(points):
     clean = []
     for item in points:
         sp = as_float(item.get("setpoint"), "corrections.setpoint")
-        corr = as_float(item.get("koreksi"), "corrections.koreksi")
+        corr = as_float(item.get("correction"), "corrections.correction")
         if sp is None or corr is None:
             continue
         clean.append((sp, corr))
@@ -382,207 +259,6 @@ def correction_lookup(points, x, method="linear"):
 
 # ---------------------------------------------------------------- components
 
-def find_standard(standards, nomet=None):
-    if nomet is not None:
-        for std in standards:
-            if str(std.get("nomet")) == str(nomet):
-                return std
-        return None
-    for std in standards:
-        if std.get("role", "standard") == "standard":
-            return std
-    return None
-
-
-STANDARD_SOURCES = {
-    "std_cert",
-    "std_resolution",
-    "std_drift",
-    "std_uniformity",
-    "std_stability",
-    "std_repeatability",
-}
-
-
-def resolve_component(comp, point, standards, factor=1.0, std_unit=""):
-    """Return one uncertainty component.
-
-    Components are evaluated in their own source unit: standard-domain
-    components stay in the standard unit (for example mA), UUT-domain
-    components stay in the UUT unit (for example V). When conversion is active
-    (factor != 1), the effective sensitivity coefficient of a standard-domain
-    component becomes c_template * factor (V per mA). The product c * ui is
-    therefore in the UUT unit. Never scale ui and c by the factor together.
-    """
-    name = comp.get("name") or comp.get("source") or "component"
-    source = comp.get("source")
-    value = as_float(comp.get("value"), f"{name}.value")
-    divisor = as_float(comp.get("divisor"), f"{name}.divisor")
-    dof = comp.get("dof")
-    dof = None if dof in (None, "", "inf", "infinite") else float(dof)
-    note = ""
-
-    if source:
-        std = find_standard(standards, comp.get("nomet"))
-        if source == "uut_repeatability":
-            readings = point["uut_readings"]
-            if len(readings) < 2:
-                raise ValueError(
-                    f"{name}: repeatability needs at least 2 UUT readings "
-                    f"at setpoint {point['setpoint']:g}"
-                )
-            value = sample_sd(readings) / math.sqrt(len(readings))
-            dof = len(readings) - 1
-            divisor = 1.0
-            note = f"s/sqrt(n), n={len(readings)}"
-        elif source == "std_repeatability":
-            readings = point["std_readings_raw"]
-            if len(readings) < 2:
-                raise ValueError(
-                    f"{name}: repeatability needs at least 2 standard readings "
-                    f"at setpoint {point['setpoint']:g}"
-                )
-            value = sample_sd(readings) / math.sqrt(len(readings))
-            dof = len(readings) - 1
-            divisor = 1.0
-            unit_note = f" {std_unit}" if std_unit else ""
-            note = f"s/sqrt(n), n={len(readings)}, standard{unit_note}"
-        elif source == "uut_resolution":
-            res = as_float(point.get("uut_resolution"), "uut.resolusi")
-            if res is None:
-                raise ValueError(f"{name}: UUT resolution missing")
-            value = res / 2.0
-            divisor = math.sqrt(3.0)
-            note = "q/2 rectangular"
-        elif source == "std_cert":
-            if std is None:
-                raise ValueError(f"{name}: standard for certificate not found")
-            cert_u = as_float(std.get("cert_U"), f"{std.get('nomet')}.cert_U")
-            cert_k = as_float(std.get("cert_k"), f"{std.get('nomet')}.cert_k") or 2.0
-            if cert_u is None:
-                raise ValueError(f"{name}: standard certificate U missing")
-            value = cert_u
-            divisor = cert_k
-            note = f"U/k, k={cert_k:g}"
-        elif source == "std_resolution":
-            if std is None:
-                raise ValueError(f"{name}: standard not found")
-            res = as_float(std.get("resolusi"), f"{std.get('nomet')}.resolusi")
-            if res is None:
-                raise ValueError(f"{name}: standard resolution missing")
-            value = res / 2.0
-            divisor = math.sqrt(3.0)
-            note = "standard resolution q/2 rectangular"
-        elif source == "std_drift":
-            if std is None:
-                raise ValueError(f"{name}: standard not found")
-            drift_raw = std.get("drift")
-            if drift_raw is None or drift_raw == "":
-                raise ValueError(f"{name}: standard drift missing")
-            try:
-                drift = float(str(drift_raw).strip())
-                note = "drift rectangular"
-            except ValueError:
-                rng = point.get("std_range")
-                if std.get("range") not in (None, ""):
-                    rng = as_float(std.get("range"), f"{std.get('nomet')}.range")
-                rdg = point.get("std_mean")
-                try:
-                    drift = eval_drift_formula(drift_raw, rdg, rng)
-                except FormulaError as exc:
-                    raise ValueError(
-                        f"{name}: standard drift formula {drift_raw!r} "
-                        f"cannot be evaluated: {exc}; ask the user for a "
-                        f"numeric drift or confirm the formula values"
-                    )
-                unit_note = f" {std_unit}" if std_unit else ""
-                note = (
-                    f"drift formula {drift_raw} = {drift:g}{unit_note} "
-                    f"(RDG={rdg:g}, Range={rng:g})"
-                )
-            value = drift
-            divisor = math.sqrt(3.0)
-        elif source == "std_uniformity":
-            if std is None:
-                raise ValueError(f"{name}: standard not found")
-            uni = as_float(std.get("uniformity"), f"{std.get('nomet')}.uniformity")
-            if uni is None:
-                raise ValueError(f"{name}: standard uniformity missing")
-            value = uni
-            divisor = math.sqrt(3.0)
-            note = "uniformity rectangular"
-        elif source == "std_stability":
-            if std is None:
-                raise ValueError(f"{name}: standard not found")
-            stab = as_float(std.get("stability"), f"{std.get('nomet')}.stability")
-            if stab is None:
-                raise ValueError(f"{name}: standard stability missing")
-            value = stab
-            divisor = math.sqrt(3.0)
-            note = "stability rectangular"
-        elif source == "fixed":
-            pass
-        else:
-            raise ValueError(f"{name}: unknown source {source!r}")
-
-    if value is None:
-        raise ValueError(f"{name}: value missing")
-
-    if (comp.get("type", "").upper() == "A" and source is None
-            and divisor is None):
-        n = as_float(comp.get("n"), f"{name}.n")
-        if n is not None and n > 1:
-            ui = value / math.sqrt(n)
-            dof = n - 1
-            note = f"s/sqrt(n), n={n:g}"
-        else:
-            ui = value
-            note = "Type A, value used as u"
-    elif divisor is not None:
-        if divisor <= 0:
-            raise ValueError(f"{name}: divisor must be positive")
-        ui = value / divisor
-    else:
-        distribution = (comp.get("distribution") or "normal").lower()
-        if distribution in ("normal", "gaussian"):
-            k = as_float(comp.get("k"), f"{name}.k") or 2.0
-            ui = value / k
-        elif distribution in ("rectangular", "uniform", "rect"):
-            ui = value / math.sqrt(3.0)
-        elif distribution in ("triangular", "triangle"):
-            ui = value / math.sqrt(6.0)
-        elif distribution in ("u-shaped", "u", "arcsine"):
-            ui = value / math.sqrt(2.0)
-        elif distribution in ("none", "direct"):
-            ui = value
-        else:
-            raise ValueError(f"{name}: unknown distribution {distribution!r}")
-
-    domain = (comp.get("domain") or "uut").lower()
-    if domain not in ("uut", "std"):
-        raise ValueError(f"{name}: domain must be 'uut' or 'std'")
-    in_std_domain = source in STANDARD_SOURCES or (
-        source is None and domain == "std"
-    )
-    c_template = as_float(comp.get("c"), f"{name}.c")
-    if c_template is None:
-        c_template = 1.0
-    c = c_template
-    if in_std_domain and factor != 1.0:
-        c = c_template * factor
-        unit_note = f" {std_unit}->UUT" if std_unit else ""
-        note = (note + "; " if note else "") + (
-            f"sensitivity c = {c_template:g} x {factor:g} = {c:g}{unit_note}"
-        )
-    return {
-        "ui": ui,
-        "c": c,
-        "c_template": c_template,
-        "domain": "std" if in_std_domain else "uut",
-        "dof": dof,
-        "note": note,
-    }
-
 def combine(components):
     uc_sq = sum((item["c"] * item["ui"]) ** 2 for item in components)
     uc = math.sqrt(uc_sq)
@@ -648,8 +324,8 @@ def env_block(raw, label):
     readings = [x for x in readings if x is not None]
     if not readings:
         return None
-    res = as_float(raw.get("resolusi"), f"environment.{label}.resolusi")
-    cert_u = as_float(raw.get("cert_U"), f"environment.{label}.cert_U")
+    res = as_float(raw.get("resolution"), f"environment.{label}.resolution")
+    cert_u = as_float(raw.get("cert_u"), f"environment.{label}.cert_u")
     cert_k = as_float(raw.get("cert_k"), f"environment.{label}.cert_k") or 2.0
     m = mean(readings)
     components = []
@@ -724,7 +400,7 @@ SECTION_FIELDS = (
     "components",
     "cmc",
     "conformity",
-    "resolusi",
+    "resolution",
     "range",
     "standards",
     "footnote",
@@ -791,8 +467,8 @@ def section_view(common, section):
     for key in SECTION_FIELDS:
         view[key] = section.get(key)
     view["uut"] = dict(common.get("uut", {}) or {})
-    if section.get("resolusi") is not None:
-        view["uut"]["resolusi"] = section["resolusi"]
+    if section.get("resolution") is not None:
+        view["uut"]["resolution"] = section["resolution"]
     if section.get("range") is not None:
         view["uut"]["range"] = section["range"]
     view["quantity"] = section.get("quantity") or common.get("quantity")
@@ -804,6 +480,222 @@ def section_view(common, section):
         else common.get("standards", [])
     )
     return view
+
+
+def standard_gate_blockers(data):
+    """Core certificate gates shared by every profile."""
+    blockers = []
+    warnings = []
+    uut = data.get("uut") or {}
+    cal_date = uut.get("calibration_date")
+    for std in data.get("standards") or []:
+        asset = std.get("asset_id")
+        due = std.get("due_date")
+        allowed = std.get("allowed")
+        if not due:
+            warnings.append(f"Standard {asset}: due date missing.")
+        else:
+            try:
+                if cal_date and date.fromisoformat(str(due)) < date.fromisoformat(str(cal_date)):
+                    blockers.append(
+                        f"Standard {asset} certificate expired ({due}) before "
+                        f"calibration date ({cal_date})."
+                    )
+            except ValueError:
+                warnings.append(f"Standard {asset}: bad date format.")
+        if allowed is not None and str(allowed).strip().upper() not in ("Y", "YES", "TRUE", "1"):
+            blockers.append(f"Standard {asset} is not allowed for use.")
+    return blockers, warnings
+
+
+def uut_summary(uut, resolution, decimals, unit):
+    uut = uut or {}
+    return {
+        "asset_id": uut.get("asset_id"),
+        "instrument_name": uut.get("instrument_name"),
+        "manufacturer": uut.get("manufacturer"),
+        "model": uut.get("model"),
+        "serial_number": uut.get("serial_number"),
+        "range": uut.get("range"),
+        "resolution": resolution,
+        "decimals": decimals,
+        "unit": unit,
+    }
+
+
+def standards_summary(standards):
+    out = []
+    for std in standards or []:
+        item = {
+            "asset_id": std.get("asset_id"),
+            "name": std.get("name"),
+            "role": std.get("role"),
+        }
+        if std.get("function") is not None:
+            item["function"] = std.get("function")
+        out.append(item)
+    return out
+
+
+def parse_conformity(conformity_in, blockers):
+    registry = terms.load_registry()
+    default_basis = registry["expression"].get("percent_default_basis", "standard")
+    enabled = bool(conformity_in.get("enabled"))
+    mode = conformity_in.get("mode") or "simple"
+    rule_text = conformity_in.get("rule_text", "")
+    tol_raw = conformity_in.get("tolerance")
+    guard_raw = conformity_in.get("guard")
+    valid = True
+    basis = default_basis
+    if enabled:
+        if mode not in ("simple", "guardband"):
+            blockers.append("conformity.mode must be 'simple' or 'guardband'.")
+            valid = False
+        if tol_raw in (None, ""):
+            blockers.append("Conformity enabled but conformity.tolerance is missing.")
+            valid = False
+        else:
+            bases = explicit_tolerance_bases(tol_raw)
+            if len(bases) > 1:
+                blockers.append(
+                    "conformity.tolerance must use only one percent basis "
+                    "(standard, setpoint, or uut)."
+                )
+                valid = False
+            elif bases:
+                basis = next(iter(bases))
+            if not isinstance(tol_raw, (int, float)) or isinstance(tol_raw, bool):
+                try:
+                    eval_tolerance_value(tol_raw, 1.0, 1.0, 1.0)
+                except FormulaError as exc:
+                    blockers.append(
+                        f"conformity.tolerance {tol_raw!r} cannot be evaluated: {exc}"
+                    )
+                    valid = False
+        if mode == "guardband" and guard_raw in (None, ""):
+            blockers.append("Guard band mode requires conformity.guard.")
+            valid = False
+        if guard_raw not in (None, ""):
+            if explicit_tolerance_bases(guard_raw) - {basis}:
+                blockers.append(
+                    "conformity.guard must use the same percent basis as tolerance."
+                )
+                valid = False
+            if not isinstance(guard_raw, (int, float)) or isinstance(guard_raw, bool):
+                try:
+                    eval_tolerance_value(guard_raw, 1.0, 1.0, 1.0)
+                except FormulaError as exc:
+                    blockers.append(
+                        f"conformity.guard {guard_raw!r} cannot be evaluated: {exc}"
+                    )
+                    valid = False
+    return {
+        "enabled": enabled,
+        "mode": mode,
+        "tolerance": tol_raw,
+        "guard": guard_raw,
+        "rule_text": rule_text,
+        "basis": basis,
+        "valid": valid,
+    }
+
+
+def _close_number(left, right):
+    return abs(left - right) <= 1e-9 * max(1.0, abs(left), abs(right))
+
+
+def parse_conversion(conversion_in, data_unit, blockers):
+    """Parse explicit standard -> UUT conversion (factor and optional offset).
+
+    The report/UUT unit is authoritative and must equal conversion.to.
+    Same-dimension known units derive factor/offset from the unit registry;
+    different-dimension or unknown units are treated as an explicit instrument
+    transfer ratio and require conversion.factor.
+    """
+    if not conversion_in:
+        unit = data_unit or "\u00b0C"
+        return {
+            "active": False, "from": None, "to": None,
+            "factor": 1.0, "offset": 0.0,
+            "uut_unit": unit, "std_unit": unit, "valid": True,
+        }
+    conv_from = conversion_in.get("from")
+    conv_to = conversion_in.get("to")
+    valid = True
+    if not conv_from or not conv_to:
+        blockers.append("conversion must define both 'from' and 'to' units.")
+        valid = False
+    derive = None
+    if conv_from and conv_to:
+        derive = terms.derive_affine(conv_from, conv_to)
+    raw_factor = conversion_in.get("factor")
+    raw_offset = conversion_in.get("offset")
+    factor = None
+    offset = None
+    if raw_factor not in (None, ""):
+        try:
+            factor = as_float(raw_factor, "conversion.factor")
+        except ValueError as exc:
+            blockers.append(str(exc))
+            valid = False
+        if factor is not None and factor <= 0:
+            blockers.append("conversion.factor must be a positive number.")
+            valid = False
+            factor = None
+    if raw_offset not in (None, ""):
+        try:
+            offset = as_float(raw_offset, "conversion.offset")
+        except ValueError as exc:
+            blockers.append(str(exc))
+            valid = False
+
+    if derive is not None:
+        derived_factor, derived_offset = derive
+        if factor is None:
+            factor = derived_factor
+        elif not _close_number(factor, derived_factor):
+            blockers.append(
+                f"conversion.factor {factor:g} does not match unit conversion "
+                f"{conv_from!r} -> {conv_to!r} (expected {derived_factor:g}); "
+                "omit factor to use the unit derivation or correct it."
+            )
+            valid = False
+        if offset is None:
+            offset = derived_offset
+        elif not _close_number(offset, derived_offset):
+            blockers.append(
+                f"conversion.offset {offset:g} does not match unit conversion "
+                f"{conv_from!r} -> {conv_to!r} (expected {derived_offset:g})."
+            )
+            valid = False
+    else:
+        if factor is None and valid:
+            blockers.append(
+                f"conversion.factor is required for {conv_from!r} -> {conv_to!r}; "
+                "unknown or different-dimension units are treated as an "
+                "instrument transfer ratio."
+            )
+            valid = False
+        if offset is None:
+            offset = 0.0
+
+    if factor is None:
+        factor = 1.0
+    if offset is None:
+        offset = 0.0
+    if data_unit and conv_to and not terms.units_same(conv_to, data_unit):
+        blockers.append(
+            f"Top-level unit {data_unit!r} does not match conversion.to "
+            f"{conv_to!r}; conversion never changes the report/UUT unit."
+        )
+        valid = False
+    uut_unit = data_unit or conv_to or "\u00b0C"
+    std_unit = conv_from or uut_unit
+    return {
+        "active": True, "from": conv_from, "to": conv_to,
+        "factor": factor, "offset": offset,
+        "uut_unit": uut_unit, "std_unit": std_unit, "valid": valid,
+    }
 
 
 def _compute_one(data):
@@ -819,9 +711,6 @@ def _compute_one(data):
     options = data.get("options", {}) or {}
     skip_blocked = bool(options.get("skip_blocked_points"))
 
-    def norm_unit(value):
-        return str(value or "").strip().lower()
-
     if result_mode not in ("deviation", "correction"):
         raise ValueError("result_mode must be 'deviation' or 'correction'")
     if not points_in:
@@ -831,78 +720,51 @@ def _compute_one(data):
     if not standards:
         blockers.append("No standard supplied.")
 
-    # Explicit conversion: value_uut = value_std * factor. Never silent.
     has_conversion = bool(conversion_in)
-    conv_from = conversion_in.get("from")
-    conv_to = conversion_in.get("to")
-    factor = 1.0
-    if has_conversion:
-        try:
-            parsed_factor = as_float(conversion_in.get("factor"), "conversion.factor")
-        except ValueError as exc:
-            blockers.append(str(exc))
-            parsed_factor = None
-        if parsed_factor is None or parsed_factor <= 0:
-            blockers.append("conversion.factor must be a positive number.")
-        else:
-            factor = float(parsed_factor)
+    conv_info = parse_conversion(conversion_in, data.get("unit"), blockers)
+    conv_from = conv_info["from"]
+    conv_to = conv_info["to"]
+    factor = conv_info["factor"]
+    offset = conv_info["offset"]
+    uut_unit = conv_info["uut_unit"]
+    std_unit = conv_info["std_unit"]
 
-    uut_unit = data.get("unit") or conv_to or "\u00b0C"
-    std_unit = conv_from or uut_unit
-    if conv_to and data.get("unit") and norm_unit(conv_to) != norm_unit(data.get("unit")):
-        blockers.append(
-            f"Top-level unit {data.get('unit')!r} does not match "
-            f"conversion.to {conv_to!r}."
-        )
-
-    cal_date = uut.get("tanggal_kalibrasi")
+    gate_blockers, gate_warnings = standard_gate_blockers(data)
+    blockers.extend(gate_blockers)
+    warnings.extend(gate_warnings)
     for std in standards:
-        due = std.get("due")
-        allowed = std.get("allowed")
-        if not due:
-            warnings.append(f"Standard {std.get('nomet')}: due date missing.")
-        else:
-            try:
-                if cal_date and date.fromisoformat(str(due)) < date.fromisoformat(str(cal_date)):
-                    blockers.append(
-                        f"Standard {std.get('nomet')} certificate expired "
-                        f"({due}) before calibration date ({cal_date})."
-                    )
-            except ValueError:
-                warnings.append(f"Standard {std.get('nomet')}: bad date format.")
-        if allowed is not None and str(allowed).strip().upper() not in ("Y", "YES", "TRUE", "1"):
-            blockers.append(f"Standard {std.get('nomet')} is not allowed for use.")
+        asset = std.get("asset_id")
         std_unit_value = std.get("unit")
         if std_unit_value:
-            if has_conversion and conv_from and norm_unit(std_unit_value) != norm_unit(conv_from):
+            if has_conversion and conv_from and not terms.units_same(std_unit_value, conv_from):
                 blockers.append(
-                    f"Standard {std.get('nomet')} unit {std_unit_value!r} does not "
+                    f"Standard {asset} unit {std_unit_value!r} does not "
                     f"match conversion.from {conv_from!r}."
                 )
-            elif not has_conversion and norm_unit(std_unit_value) != norm_unit(uut_unit):
+            elif not has_conversion and not terms.units_same(std_unit_value, uut_unit):
                 blockers.append(
-                    f"Standard {std.get('nomet')} reads in {std_unit_value!r} but "
+                    f"Standard {asset} reads in {std_unit_value!r} but "
                     f"UUT unit is {uut_unit!r}; define conversion (from, to, factor)."
                 )
 
-    raw_uut_res = uut.get("resolusi")
+    raw_uut_res = uut.get("resolution")
     uut_res = None
     if raw_uut_res not in (None, ""):
         if isinstance(raw_uut_res, str) and "%" in raw_uut_res:
             blockers.append(
-                f"uut.resolusi {raw_uut_res!r} is a percentage, not a numeric "
+                f"uut.resolution {raw_uut_res!r} is a percentage, not a numeric "
                 f"resolution in {uut_unit}; ask the user for the resolution."
             )
         else:
             try:
-                uut_res = as_float(raw_uut_res, "uut.resolusi")
+                uut_res = as_float(raw_uut_res, "uut.resolution")
             except ValueError as exc:
                 blockers.append(
                     f"{exc}; ask the user for the numeric resolution in {uut_unit}."
                 )
                 uut_res = None
             if uut_res is not None and uut_res <= 0:
-                blockers.append(f"uut.resolusi must be positive, got {uut_res:g}.")
+                blockers.append(f"uut.resolution must be positive, got {uut_res:g}.")
                 uut_res = None
     uut_dec = decimals_from_resolution(uut_res)
 
@@ -920,21 +782,21 @@ def _compute_one(data):
     std_correction_methods = {}
     for std in correction_standards:
         raw_method = std.get("correction_method") or base_correction_method
-        key = str(std.get("nomet"))
+        key = str(std.get("asset_id"))
         try:
             std_correction_methods[key] = normalize_correction_method(raw_method)
         except ValueError as exc:
-            blockers.append(f"Standard {std.get('nomet')}: {exc}")
+            blockers.append(f"Standard {std.get('asset_id')}: {exc}")
             std_correction_methods[key] = base_correction_method
     std_decimals = []
     for std in correction_standards:
-        raw_std_res = std.get("resolusi")
+        raw_std_res = std.get("resolution")
         if raw_std_res in (None, ""):
             continue
         try:
-            std_res = as_float(raw_std_res, "standard.resolusi")
+            std_res = as_float(raw_std_res, "standard.resolution")
         except ValueError as exc:
-            blockers.append(f"Standard {std.get('nomet')}: {exc}")
+            blockers.append(f"Standard {std.get('asset_id')}: {exc}")
             continue
         dec = decimals_from_resolution(std_res * factor)
         if dec is not None:
@@ -949,22 +811,11 @@ def _compute_one(data):
     else:
         result_dec = max(uut_dec, std_dec)
 
-    conformity_enabled = bool(conformity_in.get("enabled"))
-    conformity_mode = conformity_in.get("mode", "simple")
-    tolerance_basis = (conformity_in.get("tolerance_basis") or "setpoint").lower()
-    tolerance_fixed = None
-    tolerance_percent = None
-    guard = None
-    conformity_valid = True
-    try:
-        tolerance_fixed = as_float(conformity_in.get("tolerance"), "conformity.tolerance")
-        tolerance_percent = as_float(
-            conformity_in.get("tolerance_percent"), "conformity.tolerance_percent"
-        )
-        guard = as_float(conformity_in.get("guard"), "conformity.guard")
-    except ValueError as exc:
-        blockers.append(str(exc))
-        conformity_valid = False
+    conformity_plan = parse_conformity(conformity_in, blockers)
+    conformity_enabled = conformity_plan["enabled"]
+    conformity_mode = conformity_plan["mode"]
+    conformity_valid = conformity_plan["valid"]
+    tolerance_basis = conformity_plan["basis"]
 
     if not correction_standards:
         blockers.append("No standard with role 'standard' supplied.")
@@ -975,34 +826,6 @@ def _compute_one(data):
             "defined in the original unit does not cover this calibration."
         )
 
-    if conformity_enabled and conformity_valid:
-        if conformity_mode not in ("simple", "guardband"):
-            blockers.append("conformity.mode must be 'simple' or 'guardband'.")
-            conformity_valid = False
-        elif tolerance_fixed is None and tolerance_percent is None:
-            blockers.append(
-                "Conformity enabled but tolerance or tolerance_percent is missing."
-            )
-            conformity_valid = False
-        elif tolerance_fixed is not None and tolerance_percent is not None:
-            blockers.append(
-                "Provide either conformity.tolerance or conformity.tolerance_percent, not both."
-            )
-            conformity_valid = False
-        elif tolerance_percent is not None:
-            if tolerance_percent < 0:
-                blockers.append("conformity.tolerance_percent must not be negative.")
-                conformity_valid = False
-            elif tolerance_basis != "setpoint":
-                blockers.append(
-                    "conformity.tolerance_percent supports only tolerance_basis 'setpoint'."
-                )
-                conformity_valid = False
-        if (conformity_valid and conformity_mode == "guardband"
-                and guard is None):
-            blockers.append("Guard band mode requires a numeric conformity.guard.")
-            conformity_valid = False
-
     valid_setpoints = []
     for point in points_in:
         try:
@@ -1011,7 +834,7 @@ def _compute_one(data):
             value = None
         if value is not None:
             valid_setpoints.append(value)
-    std_range_default = (max(valid_setpoints) / factor) if valid_setpoints else None
+    std_range_default = ((max(valid_setpoints) - offset) / factor) if valid_setpoints else None
 
     results = []
     for idx, point in enumerate(points_in, start=1):
@@ -1038,15 +861,14 @@ def _compute_one(data):
         corrections = []
         point_blocked = False
         for std in correction_standards:
-            method = std_correction_methods.get(
-                str(std.get("nomet")), base_correction_method
-            )
+            asset = std.get("asset_id")
+            method = std_correction_methods.get(str(asset), base_correction_method)
             corr, status, detail = correction_lookup(
                 std.get("corrections", []), std_mean_raw, method
             )
             if status == "OUT_OF_RANGE":
                 msg = (
-                    f"Point {idx} ({sp:g}): standard {std.get('nomet')} "
+                    f"Point {idx} ({sp:g}): standard {asset} "
                     f"{detail}; extrapolation is not allowed."
                 )
                 if skip_blocked:
@@ -1058,12 +880,12 @@ def _compute_one(data):
                 break
             if status == "NO_DATA":
                 blockers.append(
-                    f"Point {idx}: standard {std.get('nomet')} has no correction data."
+                    f"Point {idx}: standard {asset} has no correction data."
                 )
                 point_blocked = True
                 break
             corrections.append({
-                "nomet": std.get("nomet"),
+                "asset_id": asset,
                 "value": corr,
                 "value_uut": corr * factor,
                 "method": method,
@@ -1075,11 +897,10 @@ def _compute_one(data):
 
         total_corr_raw = sum(item["value"] for item in corrections)
         corrected_std_raw = std_mean_raw + total_corr_raw
-        # Standard + correction stay in the standard unit until this conversion.
-        std_readings_uut = [x * factor for x in std_readings]
-        std_mean = std_mean_raw * factor
+        std_readings_uut = [x * factor + offset for x in std_readings]
+        std_mean = std_mean_raw * factor + offset
         total_corr = total_corr_raw * factor
-        corrected_std = corrected_std_raw * factor
+        corrected_std = corrected_std_raw * factor + offset
         uut_mean = mean(uut_readings)
         deviation = uut_mean - corrected_std
         correction = -deviation
@@ -1091,36 +912,67 @@ def _compute_one(data):
                 item = resolve_component(comp, {
                     "setpoint": sp,
                     "uut_readings": uut_readings,
-                    "std_readings": std_readings,
                     "std_readings_raw": std_readings,
                     "std_mean": std_mean_raw,
                     "std_range": std_range_default,
                     "uut_resolution": uut_res,
-                }, standards, factor=factor, std_unit=std_unit)
-                item["name"] = comp.get("name") or comp.get("source") or "component"
-                item["type"] = comp.get("type", "B")
-                item["distribution"] = comp.get("distribution", "normal")
+                }, standards, factor=factor, std_unit=std_unit,
+                   conversion_active=has_conversion)
                 resolved.append(item)
         except ValueError as exc:
             blockers.append(f"Point {idx} ({sp:g}): {exc}")
             continue
 
         point_tolerance = None
+        point_tolerance_error = None
         if point.get("tolerance") not in (None, ""):
+            override = point.get("tolerance")
+            override_bases = explicit_tolerance_bases(override)
+            if override_bases - {tolerance_basis}:
+                point_tolerance_error = (
+                    "point.tolerance must keep the section tolerance percent "
+                    f"basis {tolerance_basis!r}"
+                )
+            else:
+                try:
+                    point_tolerance = eval_tolerance_value(
+                        override, sp, corrected_std, uut_mean
+                    )
+                except FormulaError as exc:
+                    point_tolerance_error = str(exc)
+        elif conformity_enabled and conformity_valid:
             try:
-                point_tolerance = as_float(point.get("tolerance"), "point.tolerance")
-            except ValueError as exc:
-                blockers.append(f"Point {idx} ({sp:g}): {exc}")
+                point_tolerance = eval_tolerance_value(
+                    conformity_plan["tolerance"], sp, corrected_std, uut_mean
+                )
+            except FormulaError as exc:
+                blockers.append(
+                    f"Point {idx} ({sp:g}): conformity.tolerance cannot be "
+                    f"evaluated: {exc}"
+                )
                 continue
-        elif tolerance_percent is not None:
-            point_tolerance = abs(sp) * tolerance_percent / 100.0
-        else:
-            point_tolerance = tolerance_fixed
+            if point_tolerance < 0:
+                blockers.append(f"Point {idx} ({sp:g}): tolerance must not be negative.")
+                continue
+        if point_tolerance_error:
+            blockers.append(f"Point {idx} ({sp:g}): {point_tolerance_error}")
+            continue
+
+        guard = 0.0
+        if conformity_mode == "guardband" and conformity_plan["guard"] not in (None, ""):
+            try:
+                guard = eval_tolerance_value(
+                    conformity_plan["guard"], sp, corrected_std, uut_mean
+                )
+            except FormulaError as exc:
+                blockers.append(
+                    f"Point {idx} ({sp:g}): conformity.guard cannot be "
+                    f"evaluated: {exc}"
+                )
+                continue
 
         uc, nu_eff, k = combine(resolved)
         U_computed = k * uc
-        # A converted calibration is outside the original CMC scope, so the
-        # CMC floor must not be used.
         cmc = None if has_conversion else pick_cmc(data.get("cmc", []), sp)
         U_report = U_computed
         cmc_applied = False
@@ -1133,6 +985,9 @@ def _compute_one(data):
             status = conformity_status(
                 deviation, point_tolerance, conformity_mode, guard, U_report
             )
+
+        ref_val = basis_reference(tolerance_basis, sp, corrected_std, uut_mean)
+        error_percent = percent_of(abs(deviation), ref_val)
 
         results.append({
             "index": idx,
@@ -1151,14 +1006,8 @@ def _compute_one(data):
             "deviation": deviation,
             "correction": correction,
             "result_value": result_value,
-            "pct_error": percent_of(deviation, corrected_std),
-            "pct_error_setpoint": percent_of(deviation, sp),
-            "pct_error_std": percent_of(deviation, corrected_std),
-            "pct_error_uut": percent_of(deviation, uut_mean),
-            "pct_result": percent_of(result_value, corrected_std),
-            "pct_result_setpoint": percent_of(result_value, sp),
-            "pct_result_std": percent_of(result_value, corrected_std),
-            "pct_result_uut": percent_of(result_value, uut_mean),
+            "error_percent": error_percent,
+            "error_percent_basis": tolerance_basis,
             "components": resolved,
             "uc": uc,
             "nu_eff": nu_eff,
@@ -1171,7 +1020,6 @@ def _compute_one(data):
             "U_report": U_report,
             "U_report_2sf": round_sig(U_report, 2),
             "tolerance": point_tolerance,
-            "tolerance_percent": tolerance_percent,
             "status": status,
             "decimals": {
                 "uut": uut_dec,
@@ -1196,9 +1044,9 @@ def _compute_one(data):
     env_in = data.get("environment", {}) or {}
     for key, raw in env_in.items():
         if raw and raw.get("readings"):
-            if raw.get("resolusi") in (None, ""):
+            if raw.get("resolution") in (None, ""):
                 blockers.append(f"Environment {key}: resolution missing.")
-            if raw.get("cert_U") in (None, ""):
+            if raw.get("cert_u") in (None, ""):
                 blockers.append(f"Environment {key}: certificate U missing.")
     env = {}
     for key in ("temperature", "humidity"):
@@ -1210,36 +1058,23 @@ def _compute_one(data):
         "ok": not blockers,
         "blockers": blockers,
         "warnings": warnings,
-        "uut": {
-            "nomet": uut.get("nomet"),
-            "nama": uut.get("nama"),
-            "merek": uut.get("merek"),
-            "range": uut.get("range"),
-            "sn": uut.get("sn"),
-            "tipe": uut.get("tipe"),
-            "resolusi": uut_res,
-            "decimals": uut_dec,
-            "unit": uut_unit,
-        },
-        "standards": [
-            {"nomet": s.get("nomet"), "nama": s.get("nama"), "role": s.get("role")}
-            for s in standards
-        ],
+        "uut": uut_summary(uut, uut_res, uut_dec, uut_unit),
+        "standards": standards_summary(standards),
         "conversion": {
             "from": conv_from,
             "to": conv_to,
             "factor": factor,
+            "offset": offset,
         } if has_conversion else None,
         "points": results,
         "overall": overall,
         "conformity": {
             "enabled": conformity_enabled,
             "mode": conformity_mode,
-            "tolerance": tolerance_fixed,
-            "tolerance_percent": tolerance_percent,
-            "tolerance_basis": tolerance_basis,
-            "guard": guard,
-            "rule_text": conformity_in.get("rule_text", ""),
+            "tolerance": conformity_plan["tolerance"],
+            "guard": conformity_plan["guard"],
+            "rule_text": conformity_plan["rule_text"],
+            "basis": tolerance_basis,
         },
         "result_mode": result_mode,
         "correction_method": base_correction_method,
@@ -1267,20 +1102,23 @@ def _aggregate_overall(section_results):
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES_DIR = os.path.join(ROOT, "profiles")
+PROFILES_DIR = os.path.join(ROOT, "user", "profiles")
 SUPPORTED_PROFILE_SCHEMA = 1
 PROFILE_LOCK_FILE = "profile.lock.json"
 RELEASE_LOCK_FILE = "release.lock.json"
 CORE_RUNTIME_FILES = (
     "VERSION",
+    "terms/core.json",
+    "scripts/terms.py",
+    "scripts/engine.py",
     "scripts/compute.py",
     "scripts/render.py",
     "scripts/calc.py",
     "scripts/preflight.py",
     "scripts/txt_input.py",
+    "scripts/run.py",
     "scripts/template.py",
     "scripts/template_registry.py",
-    "assets/base_template.tex",
     "assets/logo_iso17025.png",
 )
 
@@ -1433,7 +1271,7 @@ def _merge_defaults(target, defaults):
 
 
 def load_profile(name):
-    """Load profiles/<name>/profile.json and its optional hooks.py."""
+    """Load user/profiles/<name>/profile.json and its optional hooks.py."""
     if not name or name == "general":
         return None, None, None
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", str(name)):
@@ -1494,7 +1332,7 @@ def load_profile(name):
 
 
 def profile_api():
-    """Helpers exposed to profile hooks. Pure Python, no I/O."""
+    """Pure helpers exposed to profile hooks. No I/O, no uncertainty engine."""
     return {
         "as_float": as_float,
         "round_sig": round_sig,
@@ -1502,13 +1340,10 @@ def profile_api():
         "mean": mean,
         "sample_sd": sample_sd,
         "percent_of": percent_of,
-        "combine": combine,
         "normalize_correction_method": normalize_correction_method,
         "correction_lookup": correction_lookup,
-        "resolve_component": resolve_component,
         "find_standard": find_standard,
         "decimals_from_resolution": decimals_from_resolution,
-        "env_block": env_block,
     }
 
 
@@ -1526,13 +1361,263 @@ def blocked_profile_result(name, blockers, data):
     }
 
 
-def compute(data):
-    """Compute one or more sections and return one report result.
+def _profile_component_factor(data):
+    conversion = data.get("conversion") or {}
+    if conversion:
+        factor = as_float(conversion.get("factor"), "conversion.factor")
+        if factor is not None and factor > 0:
+            return float(factor), conversion
+    return 1.0, None
 
-    A single-section input keeps the old top-level result keys. Multi-section
-    input adds ``sections`` and leaves section-specific keys at the top level
-    empty, so callers must read each section.
-    """
+
+def _complete_profile_result(manifest, data, draft, pre_warnings):
+    profile_txt = dict(data.get("profile_txt") or {})
+    profile_keys = dict(profile_txt.get("keys") or {})
+    for key in ((manifest.get("terms") or {}).get("keys") or {}):
+        if key in data and key not in profile_keys:
+            profile_keys[key] = data.get(key)
+    if profile_keys:
+        profile_txt["keys"] = profile_keys
+    if isinstance(draft.get("sections"), list) and draft["sections"]:
+        sections = [dict(item) for item in draft["sections"]]
+        extra_top = {k: v for k, v in draft.items() if k != "sections"}
+    else:
+        sections = [dict(draft)]
+        extra_top = {}
+
+    factor, conversion_in = _profile_component_factor(data)
+    uut = data.get("uut") or {}
+    standards = data.get("standards") or []
+    components_in = data.get("components") or []
+    registry = terms.load_registry()
+    default_basis = registry["expression"].get("percent_default_basis", "standard")
+    conformity_in = data.get("conformity") or {}
+    tolerance_basis = default_basis
+    if conformity_in.get("enabled"):
+        bases = explicit_tolerance_bases(conformity_in.get("tolerance"))
+        if len(bases) == 1:
+            tolerance_basis = next(iter(bases))
+
+    env_in = data.get("environment") or {}
+    env = {}
+    for key in ("temperature", "humidity"):
+        block = env_block(env_in.get(key), key)
+        if block:
+            env[key] = block
+
+    for s_index, section in enumerate(sections, start=1):
+        section_blockers = list(section.get("blockers") or [])
+        section_warnings = list(section.get("warnings") or [])
+        points = list(section.get("points") or [])
+        valid_setpoints = []
+        for candidate in points:
+            try:
+                value = as_float(candidate.get("setpoint"), "point.setpoint")
+            except ValueError:
+                value = None
+            if value is not None:
+                valid_setpoints.append(value)
+        for idx, point in enumerate(points, start=1):
+            sp = point.get("setpoint")
+            point.setdefault("index", idx)
+            try:
+                sp_num = as_float(sp, "point.setpoint")
+            except ValueError:
+                sp_num = None
+            context = {
+                "setpoint": sp_num if sp_num is not None else sp,
+                "uut_readings": point.get("uut_readings") or [],
+                "std_readings_raw": point.get("std_readings_raw") or point.get("std_readings") or [],
+                "std_mean": point.get("std_mean_raw", point.get("std_mean")),
+                "std_range": point.get("std_range"),
+                "uut_resolution": point.get("uut_resolution", uut.get("resolution")),
+            }
+            if context.get("std_range") is None and valid_setpoints:
+                context["std_range"] = max(valid_setpoints) / factor
+            raw_components = point.get("components") if "components" in point else components_in
+            if not raw_components:
+                section_blockers.append(
+                    f"Point {idx}: uncertainty components missing; supply components[] "
+                    "from the user's document."
+                )
+                continue
+            resolved = []
+            failed = False
+            for comp in raw_components:
+                try:
+                    resolved.append(resolve_component(
+                        comp, context, standards, factor=factor, std_unit="",
+                        conversion_active=bool(conversion_in)
+                    ))
+                except ValueError as exc:
+                    section_blockers.append(
+                        f"Point {idx} ({sp_num if sp_num is None else format(sp_num, 'g')}): {exc}"
+                    )
+                    failed = True
+                    break
+            if failed:
+                continue
+            uc, nu_eff, k = combine(resolved)
+            U_computed = k * uc
+            cmc = None
+            if not conversion_in:
+                cmc = pick_cmc(data.get("cmc", []), sp_num)
+            U_report = U_computed
+            cmc_applied = False
+            if cmc is not None and U_computed < cmc:
+                U_report = cmc
+                cmc_applied = True
+            deviation = point.get("deviation")
+            std_corrected = point.get("std_corrected", point.get("std_corrected_raw"))
+            uut_mean = point.get("uut_mean")
+            ref_val = basis_reference(tolerance_basis, sp_num, std_corrected, uut_mean)
+            error_percent = (
+                percent_of(abs(deviation), ref_val) if deviation is not None else None
+            )
+            point.update({
+                "components": resolved,
+                "uc": uc,
+                "nu_eff": nu_eff,
+                "k": k,
+                "U_computed": U_computed,
+                "U_computed_2sf": round_sig(U_computed, 2),
+                "cmc": cmc,
+                "cmc_applied": cmc_applied,
+                "in_scope": cmc is not None,
+                "U_report": U_report,
+                "U_report_2sf": round_sig(U_report, 2),
+                "error_percent": error_percent,
+                "error_percent_basis": tolerance_basis,
+                "tolerance": point.get("tolerance"),
+                "status": point.get("status", "NOT_EVALUATED"),
+            })
+        section["points"] = points
+        section.setdefault("id", f"section-{s_index}")
+        section.setdefault("label", data.get("quantity") or manifest.get("name"))
+        section.setdefault("quantity", data.get("quantity") or manifest.get("name"))
+        unit = section.get("unit") or data.get("unit") or ""
+        section["unit"] = unit
+        section.setdefault("std_unit", section.get("std_unit") or unit)
+        uut_res = uut.get("resolution")
+        uut_dec = decimals_from_resolution(uut_res)
+        if not section.get("uut"):
+            section["uut"] = uut_summary(uut, uut_res, uut_dec, unit)
+        if not section.get("standards"):
+            section["standards"] = standards_summary(standards)
+        if section.get("conversion") is None:
+            if conversion_in:
+                section["conversion"] = {
+                    "from": conversion_in.get("from"),
+                    "to": conversion_in.get("to"),
+                    "factor": factor,
+                    "offset": as_float(conversion_in.get("offset"), "conversion.offset") or 0.0,
+                }
+            else:
+                section["conversion"] = None
+        section.setdefault("correction_method", data.get("correction_method"))
+        section.setdefault("result_mode", data.get("result_mode") or "deviation")
+        section["environment"] = section.get("environment") or env
+        section.setdefault("overall", "NO_CONFORMITY")
+        section.setdefault("conformity", {
+            "enabled": False, "mode": "simple", "tolerance": None,
+            "guard": None, "rule_text": "", "basis": tolerance_basis,
+        })
+        section["blockers"] = section_blockers
+        section["warnings"] = section_warnings
+        section["ok"] = not section_blockers
+
+    all_points = [point for section in sections for point in section.get("points", [])]
+    total_points = len(all_points)
+    in_scope_points = sum(1 for point in all_points if point.get("in_scope"))
+    scope_ratio = in_scope_points / total_points if total_points else 0.0
+    accred = (data.get("lab") or {}).get("accreditation")
+    if not isinstance(accred, dict):
+        accred = {}
+    logo_file = str(
+        data.get("iso17025_logo_file")
+        or accred.get("logo_file")
+        or "logo_iso17025.png"
+    )
+    accreditation = {
+        "logo_file": logo_file,
+        "total_points": total_points,
+        "in_scope_points": in_scope_points,
+        "out_of_scope_points": total_points - in_scope_points,
+        "ratio": scope_ratio,
+        "threshold": 0.5,
+        "show_logo": total_points > 0 and scope_ratio > 0.5,
+    }
+    for section in sections:
+        section["accreditation"] = accreditation
+
+    multiple = len(sections) > 1
+
+    def flatten(key):
+        items = []
+        for section in sections:
+            prefix = f"[{section.get('label')}] " if multiple else ""
+            items.extend(prefix + str(item) for item in section.get(key, []))
+        return list(dict.fromkeys(items))
+
+    blockers = flatten("blockers")
+    warnings = list(pre_warnings) + flatten("warnings")
+    ok = all(section.get("ok") for section in sections) and bool(sections)
+    top = {
+        "ok": ok,
+        "profile": manifest["name"],
+        "blockers": blockers,
+        "warnings": warnings,
+        "accreditation": accreditation,
+        "sections": sections,
+        "environment": sections[0].get("environment", {}) if sections else {},
+        "options": data.get("options", {}) or {},
+        "lab": data.get("lab") or {},
+        "profile_txt": profile_txt,
+        "presentation": data.get("presentation") or "default",
+    }
+    for key, value in extra_top.items():
+        if key not in top:
+            top[key] = value
+    if not multiple and sections:
+        first = sections[0]
+        for key, value in first.items():
+            if key not in ("blockers", "warnings"):
+                top[key] = value
+        top["ok"] = ok
+        top["blockers"] = blockers
+        top["warnings"] = warnings
+        return top
+
+    standards_map = {}
+    for section in sections:
+        for std in section.get("standards", []) or []:
+            standards_map[str(std.get("asset_id"))] = std
+    resolutions = {section.get("uut", {}).get("resolution") for section in sections}
+    units = {section.get("uut", {}).get("unit") for section in sections}
+    merged_uut = dict(uut)
+    merged_uut.update({
+        "resolution": resolutions.pop() if len(resolutions) == 1 else None,
+        "decimals": None,
+        "unit": units.pop() if len(units) == 1 else None,
+    })
+    top.update({
+        "uut": merged_uut,
+        "standards": list(standards_map.values()),
+        "points": [],
+        "overall": sections[0].get("overall") if sections else "NO_CONFORMITY",
+        "conformity": sections[0].get("conformity") if sections else None,
+        "result_mode": sections[0].get("result_mode") if sections else None,
+        "conversion": None,
+        "quantity": ", ".join(dict.fromkeys(
+            section.get("quantity") or section.get("label") or ""
+            for section in sections
+        )),
+    })
+    return top
+
+
+def compute(data):
+    """Compute one or more sections and return one report result."""
     profile_name = data.get("profile") or "general"
     software = software_version()
     release_info = require_release_lock()
@@ -1563,21 +1648,39 @@ def compute(data):
         data = copy.deepcopy(data)
         _merge_defaults(data, manifest.get("defaults") or {})
         data["profile"] = manifest["name"]
+        pre_blockers = []
+        pre_warnings = []
         if hooks is not None and hasattr(hooks, "validate"):
-            errors = hooks.validate(data, manifest) or []
-            if errors:
-                return finalize(
-                    blocked_profile_result(manifest["name"], errors, data)
-                )
-        if hooks is not None and hasattr(hooks, "compute"):
-            result = hooks.compute(data, profile_api(), manifest)
-            if not isinstance(result, dict):
-                raise SystemExit(
-                    f"Profile {profile_name!r}: hooks.compute must return a dict."
-                )
-            result["profile"] = manifest["name"]
-            result.setdefault("ok", not result.get("blockers"))
-            return finalize(result)
+            pre_blockers.extend(hooks.validate(data, manifest) or [])
+        gate_blockers, gate_warnings = standard_gate_blockers(data)
+        pre_blockers.extend(gate_blockers)
+        pre_warnings.extend(gate_warnings)
+        if pre_blockers:
+            return finalize(blocked_profile_result(manifest["name"], pre_blockers, data))
+        if hooks is None or not hasattr(hooks, "compute"):
+            raise SystemExit(f"Profile {profile_name!r}: hooks.compute is required.")
+        draft = hooks.compute(data, profile_api(), manifest)
+        if not isinstance(draft, dict):
+            raise SystemExit(
+                f"Profile {profile_name!r}: hooks.compute must return a dict."
+            )
+        result = _complete_profile_result(manifest, data, draft, pre_warnings)
+        if hooks is not None and hasattr(hooks, "present"):
+            extra = hooks.present(result, manifest) or {}
+            if isinstance(extra, dict):
+                for key in ("profile_tokens", "profile_row_groups", "presentation"):
+                    if key in extra:
+                        result[key] = extra[key]
+                if isinstance(result.get("sections"), list):
+                    for section in result["sections"]:
+                        section["profile_tokens"] = result.get("profile_tokens") or {}
+                        section["profile_row_groups"] = result.get("profile_row_groups") or {}
+                        if "presentation" in result:
+                            section["presentation"] = result["presentation"]
+        result["profile"] = manifest["name"]
+        result.setdefault("ok", not result.get("blockers"))
+        return finalize(result)
+
     common, sections = normalize_sections(data)
     section_results = []
 
@@ -1597,11 +1700,7 @@ def compute(data):
     total_points = len(all_points)
     in_scope_points = sum(1 for point in all_points if point.get("in_scope"))
     scope_ratio = in_scope_points / total_points if total_points else 0.0
-    logo_file = str(
-        data.get("logo_file")
-        or (data.get("lab") or {}).get("logo_file")
-        or "logo_iso17025.png"
-    )
+    logo_file = str(data.get("iso17025_logo_file") or "logo_iso17025.png")
     accreditation = {
         "logo_file": logo_file,
         "total_points": total_points,
@@ -1653,14 +1752,14 @@ def compute(data):
     standards = {}
     for section in section_results:
         for std in section.get("standards", []) or []:
-            standards[str(std.get("nomet"))] = std
+            standards[str(std.get("asset_id"))] = std
 
     common_uut = common.get("uut", {}) or {}
-    resolutions = {section.get("uut", {}).get("resolusi") for section in section_results}
+    resolutions = {section.get("uut", {}).get("resolution") for section in section_results}
     units = {section.get("uut", {}).get("unit") for section in section_results}
     merged_uut = dict(common_uut)
     merged_uut.update({
-        "resolusi": resolutions.pop() if len(resolutions) == 1 else None,
+        "resolution": resolutions.pop() if len(resolutions) == 1 else None,
         "decimals": None,
         "unit": units.pop() if len(units) == 1 else None,
     })

@@ -48,7 +48,7 @@ def run_checks():
         if not result.get("ok"):
             errors.append(f"example {rel} blocked: {result.get('blockers')}")
     # Validate all profiles in development mode too.
-    profiles_dir = os.path.join(ROOT, "profiles")
+    profiles_dir = os.path.join(ROOT, "user", "profiles")
     if os.path.isdir(profiles_dir):
         for name in sorted(os.listdir(profiles_dir)):
             folder = os.path.join(profiles_dir, name)

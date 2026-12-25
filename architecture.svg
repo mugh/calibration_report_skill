@@ -1,114 +1,134 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="1000" viewBox="0 0 1220 1000" font-family="Arial, Helvetica, sans-serif" role="img" aria-labelledby="t d" xmlns:c2pa="http://c2pa.org/manifest">
-<title id="t">Calibration Report Skill - architecture</title>
-<desc id="d">Layered architecture: inputs, AI agent, deterministic Python scripts, QA and delivery, and the lock-based governance layer that gates the scripts.</desc>
-<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#333333"/></marker><marker id="arrowr" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#b85450"/></marker></defs>
-<rect x="0" y="0" width="1220" height="1000" fill="#ffffff"/>
-<text x="610.0" y="34" text-anchor="middle" font-size="22" font-weight="bold" fill="#1a1a1a">Calibration Report Skill — Architecture</text>
-<text x="610.0" y="56" text-anchor="middle" font-size="12" fill="#555555">The agent maps data, the scripts calculate, and locks decide what may issue a report.</text>
-<rect x="30" y="72" width="1140" height="122" rx="10" fill="#f5f5f5" stroke="#999999" stroke-width="1.5"/>
-<text x="44" y="94" font-size="13" font-weight="bold" fill="#1a1a1a">INPUTS — supplied by the user and the lab</text>
-<rect x="44" y="104" width="352" height="78" rx="8" fill="#ffffff" stroke="#888888" stroke-width="1.5"/>
-<text x="56" y="126" font-size="13" font-weight="bold" fill="#1a1a1a">User TXT — field data</text>
-<text x="56" y="146" font-size="12" fill="#333333">[G]/[T]/[S] blocks: UUT, readings, env,</text>
-<text x="56" y="164" font-size="12" fill="#333333">tolerance, references. One [T] = one report</text>
-<rect x="424" y="104" width="352" height="78" rx="8" fill="#ffffff" stroke="#888888" stroke-width="1.5"/>
-<text x="436" y="126" font-size="13" font-weight="bold" fill="#1a1a1a">User's uncertainty document</text>
-<text x="436" y="146" font-size="12" fill="#333333">Any format, any lab naming convention</text>
-<text x="436" y="164" font-size="12" fill="#333333">Components mapped by formula, not by name</text>
-<rect x="804" y="104" width="352" height="78" rx="8" fill="#ffffff" stroke="#888888" stroke-width="1.5"/>
-<text x="816" y="126" font-size="13" font-weight="bold" fill="#1a1a1a">Standards database (MCP)</text>
-<text x="816" y="146" font-size="12" fill="#333333">supabase-lab: corrections, cert U, drift,</text>
-<text x="816" y="164" font-size="12" fill="#333333">CMC, due date — or data pasted by the user</text>
-<path d="M220,194 L220,212" stroke="#333333" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-<path d="M600,194 L600,212" stroke="#333333" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-<path d="M980,194 L980,212" stroke="#333333" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-<rect x="30" y="214" width="1140" height="190" rx="10" fill="#dae8fc" stroke="#6c8ebf" stroke-width="1.5"/>
-<text x="44" y="236" font-size="13" font-weight="bold" fill="#1a1a1a">AI AGENT — follows SKILL.md: one TXT path, no hand-made JSON, no helper scripts</text>
-<rect x="44" y="250" width="270" height="114" rx="8" fill="#ffffff" stroke="#6c8ebf" stroke-width="1.5"/>
-<text x="56" y="272" font-size="13" font-weight="bold" fill="#1a1a1a">1  Ask only what is missing</text>
-<text x="56" y="292" font-size="12" fill="#333333">sections · unit conversion</text>
-<text x="56" y="310" font-size="12" fill="#333333">conformity · result mode</text>
-<text x="56" y="328" font-size="12" fill="#333333">template · anomalies</text>
-<rect x="328" y="250" width="430" height="114" rx="8" fill="#ffffff" stroke="#6c8ebf" stroke-width="1.5"/>
-<text x="340" y="272" font-size="13" font-weight="bold" fill="#1a1a1a">2  Map and enrich by editing the TXT</text>
-<text x="340" y="292" font-size="12" fill="#333333">std: · env_alat: · env_t_* · env_rh_*</text>
-<text x="340" y="310" font-size="12" fill="#333333">components: · cmc: · ref: · prosedur:</text>
-<text x="340" y="328" font-size="12" fill="#333333">then re-run the pipeline; never create .py files</text>
-<rect x="772" y="250" width="384" height="114" rx="8" fill="#ffffff" stroke="#6c8ebf" stroke-width="1.5"/>
-<text x="784" y="272" font-size="13" font-weight="bold" fill="#1a1a1a">3  Stop-and-ask policy</text>
-<text x="784" y="292" font-size="12" fill="#333333">script error · lock rejection · open blocker</text>
-<text x="784" y="310" font-size="12" fill="#333333">that the user's data cannot resolve:</text>
-<text x="784" y="328" font-size="12" fill="#333333">show the script's JSON and ask the user</text>
-<text x="44" y="388" font-size="11" fill="#444444">Loaded on demand from references/: standards-db · txt-format · worked-example · rules · input-schema · placeholders</text>
-<path d="M600,404 L600,422" stroke="#333333" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-<rect x="30" y="424" width="1140" height="170" rx="10" fill="#d5e8d4" stroke="#82b366" stroke-width="1.5"/>
-<text x="44" y="446" font-size="13" font-weight="bold" fill="#1a1a1a">PYTHON SCRIPTS — deterministic; all arithmetic and rounding live here</text>
-<rect x="44" y="462" width="198" height="100" rx="8" fill="#ffffff" stroke="#82b366" stroke-width="1.5"/>
-<text x="56" y="484" font-size="13" font-weight="bold" fill="#1a1a1a" font-family="Consolas, Menlo, monospace">txt_input.py</text>
-<text x="56" y="504" font-size="11" fill="#333333">TXT → input JSON</text>
-<text x="56" y="522" font-size="11" fill="#333333">one file per [T]</text>
-<text x="56" y="540" font-size="11" fill="#333333">per-line parse errors</text>
-<rect x="272" y="462" width="198" height="100" rx="8" fill="#ffffff" stroke="#82b366" stroke-width="1.5"/>
-<text x="284" y="484" font-size="13" font-weight="bold" fill="#1a1a1a" font-family="Consolas, Menlo, monospace">compute.py</text>
-<text x="284" y="504" font-size="11" fill="#333333">corrections · GUM · CMC</text>
-<text x="284" y="522" font-size="11" fill="#333333">conformity · environment budget</text>
-<text x="284" y="540" font-size="11" fill="#333333">→ result.json (ok / blockers)</text>
-<rect x="500" y="462" width="198" height="100" rx="8" fill="#ffffff" stroke="#82b366" stroke-width="1.5"/>
-<text x="512" y="484" font-size="13" font-weight="bold" fill="#1a1a1a" font-family="Consolas, Menlo, monospace">preflight.py</text>
-<text x="512" y="504" font-size="11" fill="#333333">template tokens vs. data</text>
-<text x="512" y="522" font-size="11" fill="#333333">exit 2 → ask the user</text>
-<text x="512" y="540" font-size="11" fill="#333333">runs before rendering</text>
-<rect x="728" y="462" width="198" height="100" rx="8" fill="#ffffff" stroke="#82b366" stroke-width="1.5"/>
-<text x="740" y="484" font-size="13" font-weight="bold" fill="#1a1a1a" font-family="Consolas, Menlo, monospace">render.py</text>
-<text x="740" y="504" font-size="11" fill="#333333">fills .tex, trims rows</text>
-<text x="740" y="522" font-size="11" fill="#333333">Tectonic, XeLaTeX fallback</text>
-<text x="740" y="540" font-size="11" fill="#333333">→ certificate PDF</text>
-<rect x="956" y="462" width="198" height="100" rx="8" fill="#ffffff" stroke="#82b366" stroke-width="1.5"/>
-<text x="968" y="484" font-size="13" font-weight="bold" fill="#1a1a1a" font-family="Consolas, Menlo, monospace">calc.py</text>
-<text x="968" y="504" font-size="11" fill="#333333">evidence sheet: raw data,</text>
-<text x="968" y="522" font-size="11" fill="#333333">corrections, uncertainty budget</text>
-<text x="968" y="540" font-size="11" fill="#333333">→ calculation PDF</text>
-<path d="M242,512 L270,512" stroke="#333333" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-<path d="M470,512 L498,512" stroke="#333333" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-<path d="M698,512 L726,512" stroke="#333333" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-<path d="M926,512 L954,512" stroke="#333333" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-<text x="44" y="582" font-size="11" fill="#444444">Profiles (hooks.py) plug into compute and calc: raw input shape, calculation model, presentation. Core hard rules still apply.</text>
-<path d="M600,594 L600,612" stroke="#333333" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-<rect x="30" y="614" width="1140" height="116" rx="10" fill="#e1d5e7" stroke="#9673a6" stroke-width="1.5"/>
-<text x="44" y="636" font-size="13" font-weight="bold" fill="#1a1a1a">AGENT QA AND DELIVERY — checks, never recalculates</text>
-<rect x="44" y="648" width="352" height="70" rx="8" fill="#ffffff" stroke="#9673a6" stroke-width="1.5"/>
-<text x="56" y="670" font-size="13" font-weight="bold" fill="#1a1a1a">QA checks</text>
-<text x="56" y="690" font-size="11" fill="#333333">leftover tokens · warnings · pdfinfo ·</text>
-<text x="56" y="708" font-size="11" fill="#333333">pdftotext · pdffonts · sample rows vs result.json</text>
-<rect x="424" y="648" width="352" height="70" rx="8" fill="#ffffff" stroke="#9673a6" stroke-width="1.5"/>
-<text x="436" y="670" font-size="13" font-weight="bold" fill="#1a1a1a">Certificate PDF</text>
-<text x="436" y="690" font-size="11" fill="#333333">Laporan_&lt;nomet&gt;_&lt;YYYYMMDD&gt;.pdf</text>
-<text x="436" y="708" font-size="11" fill="#333333">template-driven, conformity optional</text>
-<rect x="804" y="648" width="352" height="70" rx="8" fill="#ffffff" stroke="#9673a6" stroke-width="1.5"/>
-<text x="816" y="670" font-size="13" font-weight="bold" fill="#1a1a1a">Calculation sheet PDF</text>
-<text x="816" y="690" font-size="11" fill="#333333">..._perhitungan.pdf</text>
-<text x="816" y="708" font-size="11" fill="#333333">internal evidence, no PASS / FAIL</text>
-<rect x="30" y="750" width="1140" height="190" rx="10" fill="#fff2cc" stroke="#d6b656" stroke-width="1.5"/>
-<text x="44" y="772" font-size="13" font-weight="bold" fill="#1a1a1a">GOVERNANCE — only locked, human-approved software may issue a report</text>
-<rect x="44" y="786" width="352" height="100" rx="8" fill="#ffffff" stroke="#d6b656" stroke-width="1.5"/>
-<text x="56" y="808" font-size="13" font-weight="bold" fill="#1a1a1a" font-family="Consolas, Menlo, monospace">release.lock.json</text>
-<text x="56" y="828" font-size="11" fill="#333333">core scripts + base template, SHA-256</text>
-<text x="56" y="846" font-size="11" fill="#333333">verified by compute · render · calc</text>
-<text x="56" y="864" font-size="11" fill="#333333">release_lock.py --approver</text>
-<rect x="424" y="786" width="352" height="100" rx="8" fill="#ffffff" stroke="#d6b656" stroke-width="1.5"/>
-<text x="436" y="808" font-size="13" font-weight="bold" fill="#1a1a1a" font-family="Consolas, Menlo, monospace">template.lock.json (per template)</text>
-<text x="436" y="828" font-size="11" fill="#333333">registry: new → check → preview → sync</text>
-<text x="436" y="846" font-size="11" fill="#333333">verified by render · preflight</text>
-<text x="436" y="864" font-size="11" fill="#333333">template.py sync --approver</text>
-<rect x="804" y="786" width="352" height="100" rx="8" fill="#ffffff" stroke="#d6b656" stroke-width="1.5"/>
-<text x="816" y="808" font-size="13" font-weight="bold" fill="#1a1a1a" font-family="Consolas, Menlo, monospace">profile.lock.json (per profile)</text>
-<text x="816" y="828" font-size="11" fill="#333333">profile.json · hooks.py · templates</text>
-<text x="816" y="846" font-size="11" fill="#333333">verified by compute; profile_check first</text>
-<text x="816" y="864" font-size="11" fill="#333333">profile_lock.py --approver</text>
-<text x="44" y="908" font-size="11" fill="#444444">Maintenance (only when asked): the agent drafts a template or profile → a human reviews previews and sample output → a human runs the lock.</text>
-<text x="44" y="926" font-size="11" fill="#444444">KALIBRASI_DEV · _TEMPLATE_DEV · _PROFILE_DEV exist for testing only, never for issuing reports. An approver is always a human name.</text>
-<path d="M1170,845 L1196,845 L1196,509 L1171,509" stroke="#b85450" stroke-width="1.8" stroke-dasharray="6,4" fill="none" marker-end="url(#arrowr)"/>
-<text transform="translate(1210,690) rotate(-90)" text-anchor="middle" font-size="11" fill="#b85450">gate: locks are verified before the scripts run</text>
-<text x="610.0" y="964" text-anchor="middle" font-size="11" fill="#444444">Distribution package: SKILL.md · references/ · scripts/ · templates/ · profiles/ · assets/ · examples/ · release.lock.json   |   Dev repository only: tests/ · README.md · docs/</text>
-<text x="610.0" y="984" text-anchor="middle" font-size="11" fill="#444444">Solid arrow = data flow   |   Dashed red arrow = lock gate</text>
-<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTplMzQ0NDVjMS01OWRhLTQyMjgtODNmMC03NWIzNjFjODQ1MmIAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaCb8+wVi9f6OliCOlIXfqi0AAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDo1ZWUyZGVkZi0wNGJhLTQyY2UtODU3NC01NDcxMDRkNzUyZWFscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNo9dKiAN7yzNSXSlXrlT1W9QAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFgg6PlR/DZEngmyvYJy5T0yYB2zWHju2TZXPy665mQHXjGkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaFB+TcW54mBq9S0mX36C434AAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIOFSi3yT0xWuiXIRiojSP5gS5wkRNhHlV9hJHJxnkBajZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GTHZZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOmUzNDQ0NWMxLTU5ZGEtNDIyOC04M2YwLTc1YjM2MWM4NDUyYi9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmJkMTc3YjdjLTAzM2EtNGQ4Mi04Mjc0LWU4ZjAwZmZhZTQ1M3JjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCDo+VH8NkSeCbK9gnLlPTJgHbNYeO7ZNlc/LrrmZAdeMaJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFgg2x7Z74M+Av+cRQ5tweRxWK9vcsK0plejOf6wtwGBsEqiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggOigaiD1E2my/7ZcwsBt/YJn8FL6tHtfiDwUQ97MLuwp0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQFR/5dgt1uXpQ2lllLreSIlrZZzLkX0g+guuszgC7rOv2iuCAQPEQftSEWtnFbTtVAwBlht74uohf4EqSO1ZkaE=</c2pa:manifest></metadata></svg>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900">
+  <title>Calibration Report Skill — Architecture</title>
+  <desc>Onboarding-first architecture: user-owned config, templates, and profiles live in user/; core is deterministic and lock-governed.</desc>
+  <defs>
+    <style>
+      .bg { fill: #f7f8fa; }
+      .box { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.5; rx: 10; }
+      .box-user { fill: #fff7ed; stroke: #f59e0b; stroke-width: 2; rx: 10; }
+      .box-core { fill: #eff6ff; stroke: #3b82f6; stroke-width: 1.5; rx: 10; }
+      .box-gov { fill: #f5f3ff; stroke: #8b5cf6; stroke-width: 1.5; rx: 10; }
+      .title { font: 700 26px Arial, sans-serif; fill: #0f172a; }
+      .sub { font: 400 13px Arial, sans-serif; fill: #475569; }
+      .h { font: 700 13px Arial, sans-serif; fill: #0f172a; }
+      .t { font: 400 12px Arial, sans-serif; fill: #334155; }
+      .mono { font: 400 11px "DejaVu Sans Mono", monospace; fill: #334155; }
+      .tag { font: 700 10px Arial, sans-serif; fill: #92400e; }
+      .arrow { stroke: #64748b; stroke-width: 1.8; fill: none; marker-end: url(#arrow); }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" width="1200" height="900"/>
+  <text class="title" x="40" y="46">Calibration Report Skill — Architecture</text>
+  <text class="sub" x="40" y="68">Onboarding-first: the user supplies data, templates, and optional profiles; deterministic core scripts calculate and render; human locks gate production.</text>
+
+  <!-- User owned -->
+  <rect class="box-user" x="40" y="95" width="360" height="230"/>
+  <text class="tag" x="56" y="118">USER-OWNED · user/ (not locked, excluded from package zips)</text>
+  <text class="h" x="56" y="142">Configuration and assets kept across sessions</text>
+  <text class="mono" x="56" y="168">user/standards_source.md</text>
+  <text class="t" x="56" y="185">standards source mapping: manual / file / MCP / SQL (read-only)</text>
+  <text class="mono" x="56" y="210">user/local_naming.txt</text>
+  <text class="t" x="56" y="227">optional user term aliases; no bundled alias default</text>
+  <text class="mono" x="56" y="252">user/templates/&lt;id&gt;/</text>
+  <text class="t" x="56" y="269">general templates: template.tex + template.lock.json</text>
+  <text class="mono" x="56" y="294">user/profiles/&lt;name&gt;/</text>
+  <text class="t" x="56" y="311">profile.json, hooks.py, templates/, tests/, profile.lock.json</text>
+
+  <rect class="box" x="40" y="345" width="360" height="170"/>
+  <text class="h" x="56" y="368">Job inputs</text>
+  <text class="t" x="56" y="389">• User TXT / JSON: G/T/S blocks, instrument, readings, environment,</text>
+  <text class="t" x="56" y="406">  tolerance/conformity, references; one [T] = one report</text>
+  <text class="t" x="56" y="426">• User's uncertainty document (any format): name, type, value,</text>
+  <text class="t" x="56" y="443">  divisor, c, dof, optional domain/standard — exactly as written</text>
+  <text class="t" x="56" y="463">• Report template .tex / DOCX sample (general requires template)</text>
+  <text class="t" x="56" y="483">• Data fetched fresh from the configured standards source per job</text>
+
+  <!-- Onboarding / AI -->
+  <rect class="box" x="440" y="95" width="350" height="230"/>
+  <text class="h" x="456" y="118">Onboarding (one-time, references/onboarding.md)</text>
+  <text class="t" x="456" y="140">1. Choose standards source and map its fields to the</text>
+  <text class="t" x="456" y="157">   canonical data contract; write user/standards_source.md</text>
+  <text class="t" x="456" y="180">2. Optionally build user/local_naming.txt from sample TXT</text>
+  <text class="t" x="456" y="203">3. Create a general template in user/templates/</text>
+  <text class="t" x="456" y="220">   from .tex/DOCX/blank (no template ships with the skill)</text>
+  <text class="t" x="456" y="243">4. If method/raw data differs: create profile in</text>
+  <text class="t" x="456" y="260">   user/profiles/&lt;name&gt;/ with hooks + template + tests</text>
+  <text class="t" x="456" y="283">5. Dry-run one job; human review; locks recorded</text>
+  <text class="t" x="456" y="306">Later sessions read user/ config and reuse it without re-asking</text>
+
+  <rect class="box" x="440" y="345" width="350" height="170"/>
+  <text class="h" x="456" y="368">AI agent workflow (follows SKILL.md)</text>
+  <text class="t" x="456" y="390">1. Convert user terms: run.py data.txt --convert</text>
+  <text class="t" x="456" y="410">   Unknown terms → ask user → update user/local_naming.txt</text>
+  <text class="t" x="456" y="432">2. Fetch standards data through user/standards_source.md;</text>
+  <text class="t" x="456" y="449">   map rows to canonical keys; ask only if missing/ambiguous</text>
+  <text class="t" x="456" y="471">3. Complete canonical TXT (standards, CMC, components, units)</text>
+  <text class="t" x="456" y="493">4. Stop and show JSON on blockers, lock gates, or open questions</text>
+
+  <!-- Core pipeline -->
+  <rect class="box-core" x="830" y="95" width="330" height="420"/>
+  <text class="h" x="846" y="118">Deterministic core · scripts/ + terms/</text>
+  <text class="mono" x="846" y="143">terms/core.json · scripts/terms.py</text>
+  <text class="t" x="846" y="160">single canonical registry: input keys, component fields, tokens, units</text>
+  <text class="mono" x="846" y="186">scripts/run.py</text>
+  <text class="t" x="846" y="203">one command: parse → compute → preflight → render → calc</text>
+  <text class="mono" x="846" y="229">scripts/txt_input.py</text>
+  <text class="t" x="846" y="246">TXT ↔ canonical JSON; local naming aliases; --convert</text>
+  <text class="mono" x="846" y="272">scripts/compute.py · scripts/engine.py</text>
+  <text class="t" x="846" y="289">safe expressions, user components, GUM, CMC floor, conformity</text>
+  <text class="t" x="846" y="306">unit conversion (factor + offset; display unit = UUT unit), gates</text>
+  <text class="t" x="846" y="323">core envelope; profile hooks: validate/compute/present</text>
+  <text class="mono" x="846" y="349">scripts/preflight.py</text>
+  <text class="t" x="846" y="366">template placeholders vs data; stops before rendering</text>
+  <text class="mono" x="846" y="392">scripts/render.py</text>
+  <text class="t" x="846" y="409">fills .tex, trims rows; Tectonic (XeLaTeX fallback) → certificate PDF</text>
+  <text class="mono" x="846" y="435">scripts/calc.py</text>
+  <text class="t" x="846" y="452">internal calculation evidence → calculation PDF</text>
+  <text class="mono" x="846" y="478">scripts/docx_extract.py</text>
+  <text class="t" x="846" y="495">standard-library DOCX layout extraction for writing templates</text>
+
+  <!-- Arrows -->
+  <path class="arrow" d="M 400 205 L 436 205"/>
+  <path class="arrow" d="M 400 430 L 436 430"/>
+  <path class="arrow" d="M 790 205 L 826 205"/>
+  <path class="arrow" d="M 790 430 L 826 430"/>
+
+  <!-- Governance -->
+  <rect class="box-gov" x="40" y="545" width="500" height="255"/>
+  <text class="h" x="56" y="568">Governance · core locked by skill maintainer; user templates/profiles locked by user/lab</text>
+  <text class="mono" x="56" y="592">release.lock.json</text>
+  <text class="t" x="56" y="609">core engine: approved/locked by skill maintainer/owner; verified by compute/render/calc</text>
+  <text class="mono" x="56" y="635">template.lock.json</text>
+  <text class="t" x="56" y="652">per user template; approved/locked by the user/lab reviewer</text>
+  <text class="t" x="56" y="669">template.py: new → check → preview → sync --approver "&lt;human&gt;"</text>
+  <text class="mono" x="56" y="695">profile.lock.json</text>
+  <text class="t" x="56" y="712">per user profile; approved/locked by the user/lab reviewer</text>
+  <text class="t" x="56" y="729">profile_check.py → human review → profile_lock.py --approver "&lt;human&gt;"</text>
+  <text class="t" x="56" y="755">user/standards_source.md and user/local_naming.txt are never locked</text>
+  <text class="t" x="56" y="772">Development flags (KALIBRASI_DEV, _PROFILE_DEV, _TEMPLATE_DEV) are never for issuing reports</text>
+  <text class="t" x="56" y="789">Never invent an approver name; preview is marked PREVIEW / DRAFT</text>
+
+  <!-- QA / delivery -->
+  <rect class="box" x="570" y="545" width="590" height="255"/>
+  <text class="h" x="586" y="568">QA, references, and delivery</text>
+  <text class="t" x="586" y="592">QA checks: leftover tokens empty, warnings read, pdfinfo / pdffonts / pdftotext,</text>
+  <text class="t" x="586" y="609">sample rows compared with result.json; blocked report is never delivered</text>
+  <text class="mono" x="586" y="636">Certificate PDF</text>
+  <text class="t" x="586" y="653">Laporan_&lt;asset_id&gt;_&lt;YYYYMMDD&gt;.pdf — final U only, template-driven layout</text>
+  <text class="mono" x="586" y="679">Calculation sheet PDF</text>
+  <text class="t" x="586" y="696">Laporan_&lt;asset_id&gt;_&lt;YYYYMMDD&gt;_perhitungan.pdf — raw data, correction, budget</text>
+  <text class="h" x="586" y="725">Reference runbooks loaded on demand</text>
+  <text class="t" x="586" y="744">standards-data · standards-sources · onboarding · writing-local-naming ·</text>
+  <text class="t" x="586" y="761">writing-profile · writing-template · txt-format · input-schema · placeholders ·</text>
+  <text class="t" x="586" y="778">worked-example · rules · maintainer</text>
+  <text class="t" x="586" y="798">Package: SKILL.md · references/ · scripts/ · terms/core.json · assets/logo · examples/standards-db/schema.sql · user README + examples (no user data, no templates/profiles)</text>
+
+  <!-- Legend -->
+  <path class="arrow" d="M 400 640 L 566 640"/>
+  <text class="t" x="420" y="634">locks gate scripts</text>
+</svg>

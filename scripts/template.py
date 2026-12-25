@@ -106,7 +106,6 @@ def cmd_preview(args):
 
     if args.all:
         results = []
-        results.append(_preview_single("base", force=args.force))
         for tid in registry.list_registry_ids():
             results.append(_preview_single(tid, force=args.force))
         payload = {
@@ -181,12 +180,12 @@ def build_parser():
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_list = sub.add_parser("list", help="List built-in and registry templates.")
+    p_list = sub.add_parser("list", help="List user templates.")
     p_list.add_argument("--profile", default=None, help="Filter by profile.")
     p_list.set_defaults(func=cmd_list)
 
     p_show = sub.add_parser("show", help="Show one template and its lock state.")
-    p_show.add_argument("ref", help="Registry template id, 'base', or .tex path.")
+    p_show.add_argument("ref", help="Template id or .tex path.")
     p_show.set_defaults(func=cmd_show)
 
     p_new = sub.add_parser("new", help="Create a new registry template.")
@@ -204,7 +203,7 @@ def build_parser():
 
     p_preview = sub.add_parser("preview", help="Render a marked preview PDF/PNG.")
     p_preview.add_argument("ref", nargs="?", default=None,
-                           help="Registry template id, 'base', or .tex path.")
+                           help="Template id or .tex path.")
     p_preview.add_argument("--profile", default=None,
                            help="Preview all templates owned by this profile.")
     p_preview.add_argument("--all", action="store_true",

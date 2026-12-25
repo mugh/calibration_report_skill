@@ -1,28 +1,15 @@
-﻿#!/usr/bin/env python3
-"""Parse a compact G/T/S calibration TXT file into internal input JSON.
+#!/usr/bin/env python3
+"""Translate calibration TXT input into canonical internal JSON.
 
-Format (strict scope order):
-
-  1. Global file keys          ``key: value`` or ``key: value`` blocks
-  2. ``[G label]``             optional batch/group; resets group scope
-  3. ``[T label]``             one tool = one report PDF
-  4. ``[S label]``             optional function/range inside one tool
-  5. Data table                header ``sp inst std1 std2 std3`` then rows
-
-Scopes inherit file -> [G] -> [T] -> [S]; the nearest value wins. A new [G]
-starts fresh from file scope. Tags are case-insensitive, labels are free, and
-closing tags are not used. Metadata keys must be registered aliases (unknown
-keys fail with the source line number). Tables are whitespace-separated with a
-decimal point; every row must have the header's field count.
-
-The parser only translates TXT to the existing internal JSON shape.
-``compute.py``, ``preflight.py``, ``render.py`` and ``calc.py`` stay the single
-calculation/render path.
+The parser reads only canonical English terms from ``terms/core.json`` and the
+active profile's ``terms`` block. User terms (including legacy Indonesian
+aliases) are mapped through the bundled/user local naming files. Unknown terms are rejected
+with the source line number.
 
 Usage:
     python txt_input.py input.txt --out-dir work/inputs
     python txt_input.py input.txt --check
-    python txt_input.py legacy.txt --upgrade > upgraded.txt
+    python txt_input.py input.txt --convert --out canonical.txt
 """
 
 import argparse
@@ -33,17 +20,15 @@ import os
 import re
 import sys
 
-MAX_RAW_SLOTS = 10
-PROFILES_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "profiles"
-)
-_PROFILE_TXT_CACHE = {}
+import terms
+
+MAX_RAW_SLOTS = terms.load_registry()["table"]["max_slots"]
 NUMBER_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
 TAG_RE = re.compile(
     r"^\[\s*(group|g|tool|t|section|s)(?:\s+(.*?))?\s*\]$", re.I
 )
 META_RE = re.compile(
-    r"^([A-Za-z][A-Za-z0-9_ /.\-]*?)\s*:\s*(.*)$"
+    r"^([A-Za-z][A-Za-z0-9_ ./\-]*?)\s*:\s*(.*)$"
 )
 MONTHS = {
     "jan": 1, "january": 1, "januari": 1,
@@ -71,157 +56,6 @@ class TxtInputError(ValueError):
         super().__init__(f"line {self.line}: {message}")
 
 
-# Left side is the normalized TXT key (lowercase, separators collapsed to _).
-# Right side is the canonical key handled by this parser.
-KEY_ALIASES = {
-    # instrument / UUT metadata
-    "id": "id", "nomet": "id", "asset": "id", "asset_id": "id",
-    "nama": "nama", "name": "nama", "instrument": "nama",
-    "merek": "merek", "merk": "merek", "manufacture": "merek",
-    "manufacturer": "merek",
-    "tipe": "tipe", "type": "tipe", "model": "tipe",
-    "sn": "sn", "s_n": "sn", "serial": "sn", "serial_number": "sn",
-    "range": "range", "kapasitas": "range", "capacity": "range",
-    "res": "res", "resolusi": "res", "resolution": "res",
-    "unit": "unit", "satuan": "unit",
-    "lokasi": "lokasi", "location": "lokasi",
-    "pelanggan": "pelanggan", "user": "pelanggan", "customer": "pelanggan",
-    "alamat": "alamat", "address": "alamat",
-    "no_cer": "no_cer", "uut_no_cer": "no_cer", "instrument_no_cert": "no_cer",
-    "uut_setpoint": "uut_setpoint", "setpoint": "uut_setpoint",
-    "uut": "uut_json",
-    # dates / people
-    "tgl": "tgl", "tgl_kal": "tgl", "tanggal_kal": "tgl",
-    "tanggal_kalibrasi": "tgl", "tgl_kalibrasi": "tgl",
-    "cal_date": "tgl", "calibration_date": "tgl",
-    "trm": "trm", "tgl_terima": "trm", "tanggal_terima": "trm",
-    "received": "trm", "received_date": "trm",
-    "tek": "tek", "teknisi": "tek", "technician": "tek",
-    "calibrated_by": "tek",
-    "app": "app", "approver": "app", "approved_by": "app",
-    # references / report text
-    "ref": "ref", "referensi": "ref", "reference": "ref",
-    "add": "add", "addref": "add", "additional_ref": "add",
-    "additional_reference": "add", "referensi_tambahan": "add",
-    "prosedur": "prosedur", "procedure": "prosedur",
-    "doc_no": "doc_no", "document_no": "doc_no",
-    "cert_no": "cert_no", "no_sertifikat": "cert_no",
-    "certificate_no": "cert_no",
-    "baro": "baro", "barometer": "baro",
-    "grav": "grav", "gravitation": "grav", "gravitasi": "grav",
-    "footnote": "footnote", "catatan": "footnote",
-    "logo_file": "logo_file", "logo": "logo_file",
-    "logo_width": "logo_width",
-    # computation settings
-    "profile": "profile",
-    "template": "template",
-    "presentation": "presentation", "variant": "presentation",
-    "result_mode": "result_mode", "mode": "result_mode",
-    "correction_method": "correction_method",
-    "corr_method": "correction_method", "metode_koreksi": "correction_method",
-    "qty": "quantity", "quantity": "quantity", "besaran": "quantity",
-    "input_type": "input_type", "input": "input_type",
-    "tipe_input": "input_type",
-    # environment readings and budget metadata
-    "env_t": "env_t", "env_temp": "env_t", "suhu": "env_t",
-    "temperature": "env_t", "room_temp": "env_t", "suhu_ruang": "env_t",
-    "env_rh": "env_rh", "rh": "env_rh", "humidity": "env_rh",
-    "kelembaban": "env_rh", "kelembapan": "env_rh",
-    "env_t_unit": "env_t_unit", "suhu_unit": "env_t_unit",
-    "env_rh_unit": "env_rh_unit", "rh_unit": "env_rh_unit",
-    "env_t_res": "env_t_res", "env_t_resolusi": "env_t_res",
-    "suhu_res": "env_t_res", "suhu_resolusi": "env_t_res",
-    "env_rh_res": "env_rh_res", "env_rh_resolusi": "env_rh_res",
-    "rh_res": "env_rh_res", "rh_resolusi": "env_rh_res",
-    "env_t_cert_u": "env_t_cert_u", "suhu_cert_u": "env_t_cert_u",
-    "env_t_cert_k": "env_t_cert_k", "suhu_cert_k": "env_t_cert_k",
-    "env_rh_cert_u": "env_rh_cert_u", "rh_cert_u": "env_rh_cert_u",
-    "env_rh_cert_k": "env_rh_cert_k", "rh_cert_k": "env_rh_cert_k",
-    # standards / structure / structured JSON fields
-    "std": "std", "standar": "std", "standard": "std",
-    "standard_used": "std", "standards_used": "std",
-    "standards": "std",
-    "env_alat": "env_alat", "env_device": "env_alat",
-    "env_std": "env_alat", "environment_standard": "env_alat",
-    "environment_standards": "env_alat",
-    "components": "components", "komponen": "components",
-    "uncertainty_components": "components",
-    "cmc": "cmc",
-    "conformity": "conformity",
-    "tol": "tol", "toleransi": "tol", "tolerance": "tol",
-    "conversion": "conversion", "konversi": "conversion",
-    "lab": "lab", "options": "options",
-    "label": "label",
-    "points": "points",
-    "display_setpoints": "display_setpoints",
-}
-
-UUT_FIELDS = {
-    "id": ("nomet", "text"),
-    "nama": ("nama", "text"),
-    "merek": ("merek", "text"),
-    "tipe": ("tipe", "text"),
-    "sn": ("sn", "text"),
-    "range": ("range", "text"),
-    "res": ("resolusi", "number"),
-    "no_cer": ("no_cer", "text"),
-    "lokasi": ("lokasi", "text"),
-    "pelanggan": ("pelanggan", "text"),
-    "alamat": ("alamat", "text"),
-    "tgl": ("tanggal_kalibrasi", "date"),
-    "trm": ("tanggal_terima", "date"),
-    "tek": ("teknisi", "text"),
-    "app": ("approver", "text"),
-    "ref": ("referensi", "text"),
-    "uut_setpoint": ("setpoint", "text"),
-}
-
-TOP_TEXT_FIELDS = {
-    "add": ("additional_reference", "text"),
-    "cert_no": ("cert_no", "text"),
-    "profile": ("profile", "text"),
-    "template": ("template", "text"),
-    "presentation": ("presentation", "text"),
-    "baro": ("barometer", "text"),
-    "grav": ("gravitation", "text"),
-    "footnote": ("footnote", "text"),
-    "logo_file": ("logo_file", "text"),
-    "logo_width": ("logo_width", "text"),
-}
-
-# Section-level canonical keys allowed inside [S]. Report-level metadata
-# (uut, dates, references, environment, profile/template, ...) belongs at
-# file, [G], or [T] scope only. The rest are report-level metadata.
-SECTION_CANONICALS = {
-    "id", "unit", "quantity", "input_type", "res", "range", "result_mode",
-    "correction_method", "conversion", "components", "cmc", "conformity",
-    "tol", "label", "footnote", "std", "env_alat", "points",
-    "presentation",
-}
-SECTION_FIELD_TARGETS = {
-    "id": "id",
-    "unit": "unit",
-    "quantity": "quantity",
-    "input_type": "input_type",
-    "res": "resolusi",
-    "range": "range",
-    "result_mode": "result_mode",
-    "correction_method": "correction_method",
-    "conversion": "conversion",
-    "components": "components",
-    "cmc": "cmc",
-    "footnote": "footnote",
-    "points": "points",
-    "presentation": "presentation",
-}
-STRUCTURED_KEYS = {
-    "components": "list", "cmc": "list",
-    "points": "list", "conversion": "dict", "lab": "dict",
-    "options": "dict", "conformity": "dict", "uut_json": "dict",
-    "display_setpoints": "dict",
-}
-
-
 class Scope:
     def __init__(self, kind, label="", line=0):
         self.kind = kind
@@ -233,125 +67,7 @@ class Scope:
 
 
 def _normalize_key(raw):
-    return re.sub(r"[^a-z0-9]+", "_", raw.strip().lower()).strip("_")
-
-
-def _load_profile_txt_spec(profile_name):
-    """Return profile-declared TXT keys/table spec, or an empty spec."""
-    name = str(profile_name or "general")
-    if name in _PROFILE_TXT_CACHE:
-        return _PROFILE_TXT_CACHE[name]
-    spec = {"keys": {}, "table": None}
-    if name != "general" and re.fullmatch(r"[A-Za-z0-9_.-]+", name):
-        manifest_path = os.path.join(PROFILES_DIR, name, "profile.json")
-        try:
-            with open(manifest_path, encoding="utf-8-sig") as handle:
-                manifest = json.load(handle)
-        except (OSError, ValueError):
-            manifest = None
-        if isinstance(manifest, dict):
-            raw = manifest.get("txt_input")
-            if isinstance(raw, dict):
-                raw_keys = raw.get("keys")
-                if isinstance(raw_keys, dict):
-                    for canonical, decl in raw_keys.items():
-                        if isinstance(decl, str):
-                            decl = {"type": decl}
-                        if not isinstance(decl, dict):
-                            continue
-                        typ = str(decl.get("type") or "text")
-                        aliases = [canonical]
-                        if isinstance(decl.get("aliases"), list):
-                            aliases.extend(str(a) for a in decl["aliases"])
-                        for alias in aliases:
-                            spec["keys"][_normalize_key(alias)] = (
-                                _normalize_key(canonical),
-                                typ,
-                            )
-                table = raw.get("table")
-                if isinstance(table, dict) and table.get("label_column"):
-                    spec["table"] = {
-                        "label_column": _normalize_key(table["label_column"])
-                    }
-    _PROFILE_TXT_CACHE[name] = spec
-    return spec
-
-
-def _effective_profile(file_scope, current_group, current_tool, current_scope):
-    scopes = [
-        file_scope,
-        current_group,
-        current_tool["scope"] if current_tool else None,
-        current_scope,
-    ]
-    name = "general"
-    for scope in scopes:
-        if scope is not None and "profile" in scope.keys:
-            value = scope.keys["profile"].get("value")
-            if value:
-                name = value
-    return name
-
-
-def _parse_profile_value(typ, text, key_label, line, source=None):
-    if typ == "text":
-        return text
-    if typ == "number":
-        return _number(text, f"profile key {key_label!r}", line, source)
-    if typ == "number_list":
-        return _number_list(text, f"profile key {key_label!r}", line, source)
-    raise TxtInputError(
-        line,
-        f"profile key {key_label!r} has unsupported TXT type {typ!r}",
-        source,
-    )
-
-
-def _parse_profile_table_header(line_text, line, label_column, source=None):
-    tokens = line_text.split()
-    if any("," in token for token in tokens):
-        raise TxtInputError(
-            line, "profile tables are whitespace-separated, not comma", source
-        )
-    columns = [token.lower() for token in tokens[1:]]
-    if not columns:
-        raise TxtInputError(line, "profile table needs at least one data column", source)
-    for token in columns:
-        if not re.fullmatch(r"[a-z][a-z0-9_]*", token):
-            raise TxtInputError(
-                line, f"invalid profile table column {token!r}", source
-            )
-    if len(set(columns)) != len(columns):
-        raise TxtInputError(line, "duplicate profile table column", source)
-    return {
-        "kind": "profile",
-        "label_column": label_column,
-        "header": [label_column] + columns,
-        "columns": columns,
-        "line": line,
-        "rows": [],
-    }
-
-
-def _parse_profile_table_row(line_text, table, line, source=None):
-    tokens = line_text.split()
-    if len(tokens) != len(table["header"]):
-        raise TxtInputError(
-            line,
-            f"row has {len(tokens)} fields, header has {len(table['header'])}; "
-            "use whitespace between values and no commas",
-            source,
-        )
-    if any("," in token for token in tokens):
-        raise TxtInputError(
-            line,
-            "value contains a comma; tables are whitespace-separated",
-            source,
-        )
-    row = {table["label_column"]: tokens[0].lower()}
-    for column, token in zip(table["columns"], tokens[1:]):
-        row[column] = token
-    table["rows"].append((line, row))
+    return terms.normalize_term(raw)
 
 
 def _strip_inline_comment(line):
@@ -375,6 +91,28 @@ def _strip_inline_comment(line):
         if char == "#" and (index == 0 or line[index - 1].isspace()):
             return line[:index]
     return line
+
+
+def _json_balance(text):
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+    return depth
 
 
 def _number(text, what, line, source=None):
@@ -417,7 +155,7 @@ def _date(text, what, line, source=None):
                 pass
     raise TxtInputError(
         line,
-        f"invalid {what} {raw!r}; use YYYY-MM-DD or e.g. '16 Des 2026'",
+        f"invalid {what} {raw!r}; use YYYY-MM-DD or e.g. '16 Dec 2026'",
         source,
     )
 
@@ -462,162 +200,130 @@ def _standard_objects(text, role, line, source=None):
             result.append(obj)
         return result
     return [
-        {"nomet": nomet, "role": role}
-        for nomet in _id_list(raw, f"{role} standards", line, source)
+        {"asset_id": asset_id, "role": role}
+        for asset_id in _id_list(raw, f"{role} standards", line, source)
     ]
 
 
-def _is_profile_tolerance(value):
-    return (
-        isinstance(value, dict)
-        and "value" in value
-        and set(value).issubset({"value", "unit"})
-    )
+def _resolve_component_fields(item, local_maps, registry, line, source=None, name_hint=None):
+    if not isinstance(item, dict):
+        raise TxtInputError(line, "component entries must be JSON objects", source)
+    allowed = registry["component_fields"]
+    aliases = local_maps.get("component") or {}
+    out = {}
+    for raw_key, value in item.items():
+        norm = terms.normalize_term(raw_key)
+        canonical = aliases.get(norm)
+        if canonical not in allowed:
+            canonical = norm if norm in allowed else None
+        if canonical is None:
+            label = name_hint or item.get("name") or "component"
+            raise TxtInputError(
+                line,
+                f'Component "{label}": unknown field "{raw_key}"',
+                source,
+            )
+        if canonical in out:
+            raise TxtInputError(
+                line, f'Component: field "{canonical}" supplied twice', source
+            )
+        out[canonical] = value
+    return out
 
 
-def _parse_tol(text, line, source=None):
+def _translate_components(value, local_maps, registry, line, source=None):
+    if not isinstance(value, list):
+        raise TxtInputError(line, "components must be a JSON array", source)
+    translated = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise TxtInputError(line, "components entries must be JSON objects", source)
+        translated.append(
+            _resolve_component_fields(item, local_maps, registry, line, source)
+        )
+    return translated
+
+
+def _parse_tolerance_shorthand(text, line, source=None):
     raw = str(text).strip()
     if raw.startswith("{"):
-        value = _json_value(raw, "tol", line, source)
+        value = _json_value(text, "tolerance", line, source)
         if not isinstance(value, dict):
-            raise TxtInputError(line, "tol JSON must be an object", source)
-        if _is_profile_tolerance(value):
-            if (
-                not isinstance(value.get("value"), (int, float))
-                or isinstance(value.get("value"), bool)
-            ):
-                raise TxtInputError(
-                    line, "tol profile value must be a number", source
-                )
-            if "unit" in value and not isinstance(value["unit"], str):
-                raise TxtInputError(
-                    line, "tol profile unit must be text", source
-                )
-            return value
-        result = {"enabled": True, "mode": "simple"}
-        result.update(value)
-        return result
+            raise TxtInputError(line, "tolerance JSON must be an object", source)
+        return {"conformity": value}
     cleaned = re.sub(
         r"\s*\(\s*(?:simple\s+acceptance|guard\s*band)\s*\)\s*$", "", raw,
         flags=re.I,
     ).strip()
-    if re.search(r"%\s*(?:of\s+)?(?:reading|rdg)\b", cleaned, flags=re.I):
-        raise TxtInputError(
-            line,
-            "tol '...% of reading' is not supported by the engine; use a "
-            "fixed tolerance ('1.0') or percent of setpoint "
-            "('5% of setpoint'), or JSON conformity",
-            source,
-        )
+    if not cleaned:
+        raise TxtInputError(line, "tolerance is empty", source)
     match = re.fullmatch(
-        r"([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*%\s*(?:of\s+)?"
-        r"(?:setpoint|sp)\b",
+        r"([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*%\s*(?:of\s+)?(?:setpoint|sp)\b",
         cleaned,
         flags=re.I,
     )
     if match:
-        return {
+        cleaned = f"{match.group(1)}% * setpoint"
+    return {
+        "conformity": {
             "enabled": True,
             "mode": "simple",
-            "tolerance_percent": float(match.group(1)),
-            "tolerance_basis": "setpoint",
+            "tolerance": cleaned,
         }
-    if "%" in cleaned:
-        raise TxtInputError(
-            line,
-            "tol with '%' is only supported for percent of setpoint "
-            "('5% of setpoint'); use a fixed tolerance ('1.0') or JSON "
-            "conformity for other tolerance rules",
-            source,
-        )
-    match = re.fullmatch(
-        r"([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:[\s\u00b0]*[A-Za-z]+)?",
-        cleaned,
-    )
-    if match:
-        return {
-            "enabled": True,
-            "mode": "simple",
-            "tolerance": float(match.group(1)),
-        }
-    raise TxtInputError(
-        line,
-        "tol text is not supported; use a fixed number ('1.0'), percent of "
-        "setpoint ('5% of setpoint'), or JSON conformity: "
-        f"{raw!r}",
-        source,
-    )
+    }
 
 
-def _parse_value(canonical, raw, line, source=None):
+def _parse_value(canonical, spec, raw, line, local_maps, registry, source=None):
     text = str(raw).strip()
     if not text:
         raise TxtInputError(line, f"key {canonical!r} has an empty value", source)
-    if canonical in UUT_FIELDS:
-        _, kind = UUT_FIELDS[canonical]
-        if kind == "number":
-            return _number(text, canonical, line, source)
-        if kind == "date":
-            return _date(text, canonical, line, source)
+    kind = spec["kind"]
+    if kind == "text":
         return text
-    if canonical in TOP_TEXT_FIELDS:
-        return text
-    if canonical in ("prosedur", "doc_no"):
-        return text
-    if canonical in ("env_t", "env_rh"):
-        return _number_list(text, canonical, line, source)
-    if canonical in ("env_t_unit", "env_rh_unit"):
-        return text
-    if canonical in (
-        "env_t_res", "env_t_cert_u", "env_t_cert_k",
-        "env_rh_res", "env_rh_cert_u", "env_rh_cert_k",
-    ):
+    if kind == "number":
         return _number(text, canonical, line, source)
-    if canonical == "std":
+    if kind == "date":
+        return _date(text, canonical, line, source)
+    if kind == "number_list":
+        return _number_list(text, canonical, line, source)
+    if kind == "enum":
+        norm = terms.normalize_term(text)
+        mapped = local_maps["values"].get(norm, norm)
+        allowed = spec.get("values") or []
+        if mapped not in allowed:
+            raise TxtInputError(
+                line,
+                f"{canonical} must be one of {', '.join(allowed)}; got {text!r}",
+                source,
+            )
+        return mapped
+    if kind == "standards":
         return _standard_objects(text, "standard", line, source)
-    if canonical == "env_alat":
+    if kind == "env_instruments":
         return _standard_objects(text, "environment", line, source)
-    if canonical in STRUCTURED_KEYS:
+    if kind == "json_dict":
         value = _json_value(text, canonical, line, source)
-        expected = STRUCTURED_KEYS[canonical]
-        if expected == "list" and not isinstance(value, list):
-            raise TxtInputError(line, f"{canonical} must be a JSON array", source)
-        if expected == "dict" and not isinstance(value, dict):
+        if not isinstance(value, dict):
             raise TxtInputError(line, f"{canonical} must be a JSON object", source)
-        if canonical in ("components", "cmc", "points"):
-            for item in value:
-                if canonical == "points" and not isinstance(item, dict):
-                    raise TxtInputError(
-                        line, "points entries must be JSON objects", source
-                    )
-                if canonical in ("components", "cmc") and not isinstance(item, dict):
-                    raise TxtInputError(
-                        line, f"{canonical} entries must be JSON objects", source
-                    )
         return value
-    if canonical == "tol":
-        return _parse_tol(text, line, source)
-    if canonical == "result_mode":
-        if text not in ("deviation", "correction"):
-            raise TxtInputError(
-                line, "result_mode must be 'deviation' or 'correction'", source
-            )
-        return text
-    if canonical == "correction_method":
-        if text not in ("linear", "nearest"):
-            raise TxtInputError(
-                line, "correction_method must be 'linear' or 'nearest'", source
-            )
-        return text
-    if canonical in (
-        "id", "unit", "quantity", "input_type", "profile", "template",
-        "presentation", "label",
-    ):
-        return text
-    raise TxtInputError(line, f"key {canonical!r} is not registered", source)
+    if kind == "json_list":
+        value = _json_value(text, canonical, line, source)
+        if not isinstance(value, list):
+            raise TxtInputError(line, f"{canonical} must be a JSON array", source)
+        if canonical == "components":
+            return _translate_components(value, local_maps, registry, line, source)
+        for item in value:
+            if not isinstance(item, dict):
+                raise TxtInputError(
+                    line, f"{canonical} entries must be JSON objects", source
+                )
+        return value
+    if kind == "tolerance":
+        return _parse_tolerance_shorthand(text, line, source)
+    raise TxtInputError(line, f"key {canonical!r} has unsupported kind {kind!r}", source)
 
 
-def _parse_header(line_text, line, source=None):
+def _parse_core_header(line_text, line, local_maps, registry, source=None):
     tokens = line_text.split()
     if not tokens:
         raise TxtInputError(line, "empty table header", source)
@@ -631,23 +337,23 @@ def _parse_header(line_text, line, source=None):
                 line, "new format tables are whitespace-separated, not comma",
                 source,
             )
-        name = token.lower()
-        if name == "sp":
-            if sp_col is not None:
-                raise TxtInputError(line, "duplicate sp column", source)
+        canonical = terms.resolve_core_table_header(token, local_maps, registry)
+        if canonical is None:
+            raise TxtInputError(
+                line,
+                f"unknown table column {token!r}; allowed: setpoint, uut/uutN, "
+                "standard/standardN",
+                source,
+            )
+        match = re.fullmatch(r"(setpoint|uut|standard)(\d*)", canonical)
+        column, number_text = match.groups()
+        if column == "setpoint":
+            if number_text or sp_col is not None:
+                raise TxtInputError(line, f"duplicate or invalid column {token!r}", source)
             sp_col = index
             names.append("sp")
             continue
-        match = re.fullmatch(r"(inst|std)(\d*)", name)
-        if not match:
-            raise TxtInputError(
-                line,
-                f"unknown table column {token!r}; allowed: sp, inst/instN, "
-                "std/stdN",
-                source,
-            )
-        side, number_text = match.groups()
-        target = inst_cols if side == "inst" else std_cols
+        target = inst_cols if column == "uut" else std_cols
         if number_text:
             number = int(number_text)
             if number < 1 or number > MAX_RAW_SLOTS:
@@ -663,11 +369,11 @@ def _parse_header(line_text, line, source=None):
             if 0 in target:
                 raise TxtInputError(line, f"duplicate column {token!r}", source)
             target[0] = index
-        names.append(name)
+        names.append(column + number_text)
     if sp_col is None:
-        raise TxtInputError(line, "table header needs an 'sp' column", source)
-    for side, target, label in (
-        ("inst", inst_cols, "inst"), ("std", std_cols, "std")
+        raise TxtInputError(line, "table header needs a 'setpoint' column", source)
+    for column, target, label in (
+        ("uut", inst_cols, "uut"), ("standard", std_cols, "standard")
     ):
         if not target:
             raise TxtInputError(
@@ -691,6 +397,7 @@ def _parse_header(line_text, line, source=None):
                     source,
                 )
     return {
+        "kind": "core",
         "header": names,
         "sp_col": sp_col,
         "inst_cols": inst_cols,
@@ -720,7 +427,7 @@ def _parse_row(line_text, table, line, source=None):
         if "," in token:
             raise TxtInputError(
                 line,
-                f"value {token!r} contains a comma; new format tables are "
+                f"value {token!r} contains a comma; tables are "
                 "whitespace-separated and decimal point is '.'",
                 source,
             )
@@ -733,182 +440,102 @@ def _parse_row(line_text, table, line, source=None):
     table["rows"].append((line, point))
 
 
-def _merge_scopes(scopes):
-    merged = {}
-    for scope in scopes:
-        if scope is None:
-            continue
-        for key, item in scope.keys.items():
-            merged[key] = item
-    return merged
-
-
-def _plain(entries):
-    return {key: item["value"] for key, item in entries.items()}
-
-
-def _apply_common(entries, data):
-    # Structured uut first, then scalar uut fields override it.
-    if "uut_json" in entries:
-        data.setdefault("uut", {}).update(entries["uut_json"]["value"])
-    uut = data.setdefault("uut", {})
-    for canonical, item in entries.items():
-        if canonical in UUT_FIELDS:
-            field, _kind = UUT_FIELDS[canonical]
-            uut[field] = item["value"]
-    for canonical, (field, _kind) in TOP_TEXT_FIELDS.items():
-        if canonical in entries:
-            data[field] = entries[canonical]["value"]
-    for key in (
-        "unit", "quantity", "input_type", "result_mode", "correction_method",
-        "conversion", "components", "cmc", "options", "points",
-        "display_setpoints",
-    ):
-        if key in entries:
-            data[key] = entries[key]["value"]
-    if "tol" in entries:
-        tol_value = entries["tol"]["value"]
-        if _is_profile_tolerance(tol_value):
-            data["tolerance"] = tol_value
-        else:
-            data["conformity"] = tol_value
-    elif "conformity" in entries:
-        data["conformity"] = entries["conformity"]["value"]
-    lab = dict(data.get("lab") or {})
-    if "lab" in entries:
-        lab = dict(entries["lab"]["value"])
-    if "prosedur" in entries:
-        lab["procedure"] = entries["prosedur"]["value"]
-    if "doc_no" in entries:
-        lab["doc_no"] = entries["doc_no"]["value"]
-    if lab:
-        data["lab"] = lab
-    env = dict(data.get("environment") or {})
-    for side, reading_key, unit_key, res_key, cu_key, ck_key, default_unit in (
-        ("temperature", "env_t", "env_t_unit", "env_t_res",
-         "env_t_cert_u", "env_t_cert_k", "deg C"),
-        ("humidity", "env_rh", "env_rh_unit", "env_rh_res",
-         "env_rh_cert_u", "env_rh_cert_k", "%RH"),
-    ):
-        side_keys = [reading_key, unit_key, res_key, cu_key, ck_key]
-        if not any(key in entries for key in side_keys):
-            continue
-        block = dict(env.get(side) or {})
-        if reading_key in entries:
-            block["readings"] = entries[reading_key]["value"]
-        if unit_key in entries:
-            block["unit"] = entries[unit_key]["value"]
-        if res_key in entries:
-            block["resolusi"] = entries[res_key]["value"]
-        if cu_key in entries:
-            block["cert_U"] = entries[cu_key]["value"]
-        if ck_key in entries:
-            block["cert_k"] = entries[ck_key]["value"]
-        block.setdefault("unit", default_unit)
-        env[side] = block
-    if env:
-        data["environment"] = env
-    standards = _standards_from_entries(entries)
-    if standards:
-        data["standards"] = standards
-    return data
-
-
-def _standards_from_entries(entries):
-    merged = []
-    seen = set()
-    for key in ("std", "env_alat"):
-        if key not in entries:
-            continue
-        items = entries[key]["value"]
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            ident = (str(item.get("nomet")), item.get("role", "standard"))
-            if ident in seen:
-                continue
-            seen.add(ident)
-            merged.append(item)
-    return merged
-
-
-def _apply_section(entries, section, outer_entries):
-    for canonical, item in entries.items():
-        if canonical in ("std", "env_alat"):
-            continue
-        if canonical == "label":
-            section["label"] = item["value"]
-            continue
-        if canonical in ("tol", "conformity"):
-            if canonical == "tol" and _is_profile_tolerance(item["value"]):
-                section["tolerance"] = item["value"]
-            else:
-                section["conformity"] = item["value"]
-            continue
-        if canonical in SECTION_FIELD_TARGETS:
-            section[SECTION_FIELD_TARGETS[canonical]] = item["value"]
-            continue
+def _parse_profile_table_header(
+    line_text, line, profile, terms_block, local_maps, source=None
+):
+    table_spec = terms_block.get("table") or {}
+    label_column = terms.normalize_term(table_spec.get("label_column") or "")
+    raw_tokens = line_text.split()
+    if any("," in token for token in raw_tokens):
         raise TxtInputError(
-            item.get("line"),
-            f"key {item.get('key', canonical)!r} is not allowed inside [S]",
-            item.get("source"),
+            line, "profile tables are whitespace-separated, not comma", source
         )
-    if any(key in entries for key in ("std", "env_alat")):
-        # Nearest scope wins per key: a [S] std overrides the outer std while
-        # an untouched env_alat still comes from the outer scope.
-        standard_entries = {}
-        for key in ("std", "env_alat"):
-            if key in entries:
-                standard_entries[key] = entries[key]
-            elif key in outer_entries:
-                standard_entries[key] = outer_entries[key]
-        standards = _standards_from_entries(standard_entries)
-        if standards:
-            section["standards"] = standards
-    return section
-
-
-def _safe_stem(tool, index, data):
-    uut = data.get("uut") or {}
-    ident = str(uut.get("nomet") or tool.get("label") or f"tool{index}")
-    ident = re.sub(r"[^A-Za-z0-9_.-]+", "_", ident).strip("_") or f"tool{index}"
-    date_text = str(uut.get("tanggal_kalibrasi") or "")
-    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", date_text)
-    date_part = "".join(match.groups()) if match else "no_date"
-    return f"Laporan_{ident}_{date_part}"
-
-
-def _key_info(item, scope_kind):
+    if not raw_tokens:
+        raise TxtInputError(line, "empty profile table header", source)
+    first = terms.resolve_profile_table_word(
+        raw_tokens[0], profile, local_maps, terms_block, allow_suffix=False
+    )
+    if first != label_column:
+        return None
+    columns = []
+    for token in raw_tokens[1:]:
+        resolved = terms.resolve_profile_table_word(
+            token, profile, local_maps, terms_block, allow_suffix=True
+        )
+        if resolved is None or resolved == label_column:
+            raise TxtInputError(
+                line,
+                f"unknown profile table column {token!r} for profile {profile!r}",
+                source,
+            )
+        columns.append(resolved)
+    if not columns:
+        raise TxtInputError(line, "profile table needs at least one data column", source)
+    if len(set(columns)) != len(columns):
+        raise TxtInputError(line, "duplicate profile table column", source)
+    ok, reason = terms.profile_table_columns_ok(columns, terms_block)
+    if not ok:
+        raise TxtInputError(line, reason, source)
     return {
-        "key": item.get("raw_key") or item.get("key", ""),
-        "canonical": item.get("key", ""),
-        "line": item.get("line"),
-        "scope": scope_kind,
-        "scope_label": item.get("scope_label", ""),
+        "kind": "profile",
+        "label_column": label_column,
+        "header": [label_column] + columns,
+        "columns": columns,
+        "line": line,
+        "rows": [],
     }
 
 
-def _json_balance(text):
-    """Return bracket balance outside JSON strings; 0 means balanced."""
-    depth = 0
-    in_string = False
-    escaped = False
-    for char in text:
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            continue
-        if char == '"':
-            in_string = True
-        elif char in "{[":
-            depth += 1
-        elif char in "}]":
-            depth -= 1
-    return depth
+def _parse_profile_table_row(
+    line_text, line, table, profile, terms_block, local_maps, source=None
+):
+    tokens = line_text.split()
+    if len(tokens) != len(table["header"]):
+        raise TxtInputError(
+            line,
+            f"row has {len(tokens)} fields, header has {len(table['header'])}; "
+            "use whitespace between values and no commas",
+            source,
+        )
+    if any("," in token for token in tokens):
+        raise TxtInputError(
+            line,
+            "value contains a comma; tables are whitespace-separated",
+            source,
+        )
+    label = terms.resolve_profile_table_word(
+        tokens[0], profile, local_maps, terms_block, allow_suffix=False
+    )
+    row_labels = [
+        terms.normalize_term(item)
+        for item in ((terms_block.get("table") or {}).get("row_labels") or [])
+    ]
+    if label is None or (row_labels and label not in row_labels):
+        raise TxtInputError(
+            line,
+            f"unknown profile table row label {tokens[0]!r} for profile {profile!r}",
+            source,
+        )
+    row = {table["label_column"]: label}
+    for column, token in zip(table["columns"], tokens[1:]):
+        row[column] = token
+    table["rows"].append((line, row))
+
+
+def _effective_profile(file_scope, current_group, current_tool, current_scope):
+    scopes = [
+        file_scope,
+        current_group,
+        current_tool["scope"] if current_tool else None,
+        current_scope,
+    ]
+    name = "general"
+    for scope in scopes:
+        if scope is not None and "profile" in scope.keys:
+            value = scope.keys["profile"].get("value")
+            if value:
+                name = value
+    return name
 
 
 def _prepare_lines(lines, mapped):
@@ -960,8 +587,146 @@ def _prepare_lines(lines, mapped):
     return prepared
 
 
-def parse_text(text, source="<input>", name="input.txt", line_map=None):
-    """Parse new-format TXT text into a list of tool dicts."""
+def _merge_scopes(scopes):
+    merged = {}
+    for scope in scopes:
+        if scope is None:
+            continue
+        for key, item in scope.keys.items():
+            merged[key] = item
+    return merged
+
+
+def _plain(entries):
+    return {key: item["value"] for key, item in entries.items()}
+
+
+def _set_path(data, path, value):
+    parts = path.split(".")
+    cursor = data
+    for part in parts[:-1]:
+        cursor = cursor.setdefault(part, {})
+    cursor[parts[-1]] = value
+
+
+def _standards_from_entries(entries):
+    merged = []
+    seen = set()
+    for key in ("standards", "environment_instruments"):
+        if key not in entries:
+            continue
+        items = entries[key]["value"]
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            ident = (str(item.get("asset_id")), item.get("role", "standard"))
+            if ident in seen:
+                continue
+            seen.add(ident)
+            merged.append(item)
+    return merged
+
+
+def _apply_common(entries, data):
+    if "uut" in entries:
+        data.setdefault("uut", {}).update(entries["uut"]["value"] or {})
+    registry = terms.load_registry()
+    for canonical, item in entries.items():
+        spec = registry["inputs"].get(canonical)
+        if spec is None:
+            continue
+        if canonical == "uut":
+            continue
+        if canonical in ("standards", "environment_instruments"):
+            continue
+        if canonical in ("tolerance", "conformity"):
+            continue
+        target = spec.get("target")
+        if target and target.startswith("uut."):
+            data.setdefault("uut", {})[target.split(".", 1)[1]] = item["value"]
+        elif target:
+            _set_path(data, target, item["value"])
+    if "tolerance" in entries:
+        data["conformity"] = dict(entries["tolerance"]["value"]["conformity"])
+    elif "conformity" in entries:
+        data["conformity"] = entries["conformity"]["value"]
+    env = data.get("environment")
+    if isinstance(env, dict):
+        for side, default_unit in (("temperature", "deg C"), ("humidity", "%RH")):
+            block = env.get(side)
+            if isinstance(block, dict):
+                block.setdefault("unit", default_unit)
+    standards = _standards_from_entries(entries)
+    if standards:
+        data["standards"] = standards
+    return data
+
+
+def _apply_section(entries, section, outer_entries):
+    registry = terms.load_registry()
+    for canonical, item in entries.items():
+        if canonical in ("standards", "environment_instruments"):
+            continue
+        spec = registry["inputs"].get(canonical)
+        if spec is None:
+            continue
+        if canonical == "label":
+            section["label"] = item["value"]
+            continue
+        if canonical == "tolerance":
+            section["conformity"] = dict(item["value"]["conformity"])
+            continue
+        if canonical == "conformity":
+            section["conformity"] = item["value"]
+            continue
+        target = spec.get("target")
+        if target and target.startswith("uut."):
+            section[target.split(".", 1)[1]] = item["value"]
+        elif target:
+            section[target.split(".")[-1]] = item["value"]
+        else:
+            raise TxtInputError(
+                item.get("line"),
+                f"key {item.get('raw_key', canonical)!r} is not allowed inside [S]",
+                item.get("source"),
+            )
+    if any(key in entries for key in ("standards", "environment_instruments")):
+        standard_entries = {}
+        for key in ("standards", "environment_instruments"):
+            if key in entries:
+                standard_entries[key] = entries[key]
+            elif key in outer_entries:
+                standard_entries[key] = outer_entries[key]
+        standards = _standards_from_entries(standard_entries)
+        if standards:
+            section["standards"] = standards
+    return section
+
+
+def _safe_stem(tool, index, data):
+    uut = data.get("uut") or {}
+    ident = str(uut.get("asset_id") or tool.get("label") or f"tool{index}")
+    ident = re.sub(r"[^A-Za-z0-9_.-]+", "_", ident).strip("_") or f"tool{index}"
+    date_text = str(uut.get("calibration_date") or "")
+    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", date_text)
+    date_part = "".join(match.groups()) if match else "no_date"
+    return f"Laporan_{ident}_{date_part}"
+
+
+def _key_info(item, scope_kind):
+    return {
+        "key": item.get("raw_key") or item.get("key", ""),
+        "canonical": item.get("key", ""),
+        "line": item.get("line"),
+        "scope": scope_kind,
+        "scope_label": item.get("scope_label", ""),
+    }
+
+
+def parse_text(text, source="<input>", name="input.txt", local_maps=None):
+    """Parse strict G/T/S TXT text into a list of tool dicts."""
+    local_maps = local_maps or terms.load_local_naming()
+    registry = terms.load_registry()
     scopes = []
     file_scope = Scope("file", line=1)
     current_group = None
@@ -969,13 +734,8 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
     current_scope = None
     tools = []
 
-    def mapped(line_no):
-        if line_map and 1 <= line_no <= len(line_map):
-            return line_map[line_no - 1]
-        return line_no
-
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    for line_no, line_text, meta_entry in _prepare_lines(lines, mapped):
+    for line_no, line_text, meta_entry in _prepare_lines(lines, lambda n: n):
         if not line_text and meta_entry is None:
             continue
         if line_text == "--":
@@ -1024,9 +784,11 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
         if current_scope is None:
             current_scope = file_scope
 
-        # A profile table row can contain clock text like '1:01:23.1';
-        # META_RE may mistake the left part for a key. Once the table has
-        # started, every non-tag line belongs to the table.
+        profile_name = _effective_profile(
+            file_scope, current_group, current_tool, current_scope
+        )
+        profile_terms = terms.load_profile_terms(profile_name)
+
         if (
             meta_entry is not None
             and current_scope.table is not None
@@ -1038,53 +800,14 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
             key_raw = meta_entry[0].strip()
             key_norm = _normalize_key(key_raw)
             value_raw = meta_entry[1].strip()
-            alias = KEY_ALIASES.get(key_norm)
-            if alias is None:
-                profile_name = _effective_profile(
-                    file_scope, current_group, current_tool, current_scope
-                )
-                profile_spec = _load_profile_txt_spec(profile_name)
-                profile_key = profile_spec["keys"].get(key_norm)
-                if profile_key is not None:
-                    canonical, typ = profile_key
-                    if current_scope.kind == "section":
-                        raise TxtInputError(
-                            line_no,
-                            f"profile key {key_raw!r} is not allowed inside [S]; "
-                            "move it to file, [G], or [T] scope",
-                            source,
-                        )
-                    if current_scope.table is not None:
-                        raise TxtInputError(
-                            line_no,
-                            "metadata key appears after the data table in the same "
-                            "scope; move keys above the table or open a new "
-                            "[S]/[T]/[G]",
-                            source,
-                        )
-                    if canonical in current_scope.profile_keys:
-                        raise TxtInputError(
-                            line_no,
-                            f"duplicate key {key_raw!r} in the same scope",
-                            source,
-                        )
-                    value = _parse_profile_value(
-                        typ, value_raw, key_raw, line_no, source
-                    )
-                    current_scope.profile_keys[canonical] = {
-                        "value": value,
-                        "line": line_no,
-                        "key": key_norm,
-                        "raw_key": key_raw,
-                        "scope": current_scope.kind,
-                        "scope_label": current_scope.label,
-                        "source": source,
-                    }
-                    continue
+            canonical, origin = terms.resolve_key(
+                key_raw, profile_name, local_maps, registry
+            )
+            if canonical is None:
                 raise TxtInputError(
                     line_no,
-                    f"unknown key {key_raw!r} (normalized {key_norm!r}); see "
-                    "references/txt-format.md",
+                    f"unknown key {key_raw!r} (normalized {key_norm!r}); add the "
+                    "term to local_naming.txt or see references/txt-format.md",
                     source,
                 )
             if current_scope.table is not None:
@@ -1094,12 +817,43 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
                     "scope; move keys above the table or open a new [S]/[T]/[G]",
                     source,
                 )
-            if alias in current_scope.keys:
+            if origin == "profile":
+                if current_scope.kind == "section":
+                    raise TxtInputError(
+                        line_no,
+                        f"profile key {key_raw!r} is not allowed inside [S]; "
+                        "move it to file, [G], or [T] scope",
+                        source,
+                    )
+                if canonical in current_scope.profile_keys:
+                    raise TxtInputError(
+                        line_no, f"duplicate key {key_raw!r} in the same scope",
+                        source,
+                    )
+                decl = (profile_terms.get("keys") or {}).get(canonical) or {}
+                typ = str(decl.get("type") or "text")
+                value = _parse_profile_value(typ, value_raw, key_raw, line_no, source)
+                current_scope.profile_keys[canonical] = {
+                    "value": value,
+                    "line": line_no,
+                    "key": canonical,
+                    "raw_key": key_raw,
+                    "scope": current_scope.kind,
+                    "scope_label": current_scope.label,
+                    "source": source,
+                }
+                continue
+            spec = registry["inputs"][canonical]
+            if canonical in ("tolerance", "conformity") and (
+                ("tolerance" in current_scope.keys and canonical == "conformity")
+                or ("conformity" in current_scope.keys and canonical == "tolerance")
+            ):
                 raise TxtInputError(
-                    line_no, f"duplicate key {key_raw!r} in the same scope",
+                    line_no,
+                    "use either conformity or tolerance shorthand in one scope, not both",
                     source,
                 )
-            if current_scope.kind == "section" and alias not in SECTION_CANONICALS:
+            if current_scope.kind == "section" and "section" not in spec.get("scopes", []):
                 raise TxtInputError(
                     line_no,
                     f"report-level key {key_raw!r} is not allowed inside [S]; "
@@ -1107,14 +861,19 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
                     "are overridable per [S])",
                     source,
                 )
-            scope_name = current_scope.kind
-            value = _parse_value(alias, value_raw, line_no, source)
-            current_scope.keys[alias] = {
+            if canonical in current_scope.keys:
+                raise TxtInputError(
+                    line_no, f"duplicate key {key_raw!r} in the same scope", source
+                )
+            value = _parse_value(
+                canonical, spec, value_raw, line_no, local_maps, registry, source
+            )
+            current_scope.keys[canonical] = {
                 "value": value,
                 "line": line_no,
-                "key": key_norm,
+                "key": canonical,
                 "raw_key": key_raw,
-                "scope": scope_name,
+                "scope": current_scope.kind,
                 "scope_label": current_scope.label,
                 "source": source,
             }
@@ -1134,32 +893,29 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
                 source,
             )
         if current_scope.table is None:
-            profile_name = _effective_profile(
-                file_scope, current_group, current_tool, current_scope
-            )
-            profile_spec = _load_profile_txt_spec(profile_name)
-            table_spec = profile_spec.get("table") or {}
-            label_column = table_spec.get("label_column")
-            tokens = line_text.split()
-            if label_column and tokens and tokens[0].lower() == label_column:
-                current_scope.table = _parse_profile_table_header(
-                    line_text, line_no, label_column, source
+            table_spec = profile_terms.get("table") or {}
+            if table_spec and profile_name != "general":
+                table = _parse_profile_table_header(
+                    line_text, line_no, profile_name, profile_terms,
+                    local_maps, source,
                 )
             else:
-                current_scope.table = _parse_header(line_text, line_no, source)
+                table = None
+            if table is None:
+                table = _parse_core_header(
+                    line_text, line_no, local_maps, registry, source
+                )
+            current_scope.table = table
         elif current_scope.table.get("kind") == "profile":
             _parse_profile_table_row(
-                line_text, current_scope.table, line_no, source
+                line_text, line_no, current_scope.table, profile_name, profile_terms,
+                local_maps, source,
             )
         else:
             _parse_row(line_text, current_scope.table, line_no, source)
 
     if not tools:
-        raise TxtInputError(
-            1,
-            "no [T] tool block found; use strict G/T/S format or legacy format",
-            source,
-        )
+        raise TxtInputError(1, "no [T] tool block found", source)
 
     parsed = []
     for index, tool in enumerate(tools, start=1):
@@ -1171,7 +927,6 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
         outer_scopes.append(tool_scope)
         outer_entries = _merge_scopes(outer_scopes)
 
-        # Validate section tables / data sources.
         if sections:
             if tool_scope.table is not None:
                 raise TxtInputError(
@@ -1221,8 +976,6 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
                     source,
                 )
 
-        # Report-level keys are resolved only from file -> [G] -> [T].
-        # Section keys inside [S] are per-section overrides.
         section_entries_list = [section.keys for section in sections]
         effective_report_entries = dict(outer_entries)
         data = {}
@@ -1238,8 +991,8 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
                     section_payload["label"] = section.label
                 _apply_section(section_entries, section_payload, outer_entries)
                 outer_plain = _plain(outer_entries)
-                if "resolusi" not in section_payload and "res" in outer_plain:
-                    section_payload["resolusi"] = outer_plain["res"]
+                if "resolution" not in section_payload and "resolution" in outer_plain:
+                    section_payload["resolution"] = outer_plain["resolution"]
                 if "range" not in section_payload and "range" in outer_plain:
                     section_payload["range"] = outer_plain["range"]
                 if section.table is not None:
@@ -1249,9 +1002,7 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
                                 "line": section.table["line"],
                                 "label_column": section.table["label_column"],
                                 "columns": section.table["columns"],
-                                "rows": [
-                                    row for _line, row in section.table["rows"]
-                                ],
+                                "rows": [row for _line, row in section.table["rows"]],
                             }]
                         }
                         tables_info.append({
@@ -1272,12 +1023,8 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
                             "label": section.label,
                             "line": section.table["line"],
                             "header": section.table["header"],
-                            "inst_columns": _ordered_columns(
-                                section.table["inst_cols"]
-                            ),
-                            "std_columns": _ordered_columns(
-                                section.table["std_cols"]
-                            ),
+                            "inst_columns": _ordered_columns(section.table["inst_cols"]),
+                            "std_columns": _ordered_columns(section.table["std_cols"]),
                             "rows": len(section.table["rows"]),
                         })
                 elif "points" in section_entries:
@@ -1296,13 +1043,11 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
                         "columns": tool_scope.table["columns"],
                         "rows": len(tool_scope.table["rows"]),
                     })
-                    data.setdefault("_profile_tables", []).append({
+                    data.setdefault("profile_txt", {}).setdefault("tables", []).append({
                         "line": tool_scope.table["line"],
                         "label_column": tool_scope.table["label_column"],
                         "columns": tool_scope.table["columns"],
-                        "rows": [
-                            row for _line, row in tool_scope.table["rows"]
-                        ],
+                        "rows": [row for _line, row in tool_scope.table["rows"]],
                     })
                 else:
                     data["points"] = [
@@ -1313,27 +1058,20 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
                         "label": tool.get("label", ""),
                         "line": tool_scope.table["line"],
                         "header": tool_scope.table["header"],
-                        "inst_columns": _ordered_columns(
-                            tool_scope.table["inst_cols"]
-                        ),
-                        "std_columns": _ordered_columns(
-                            tool_scope.table["std_cols"]
-                        ),
+                        "inst_columns": _ordered_columns(tool_scope.table["inst_cols"]),
+                        "std_columns": _ordered_columns(tool_scope.table["std_cols"]),
                         "rows": len(tool_scope.table["rows"]),
                     })
+            elif "points" in outer_entries:
+                data["points"] = outer_entries["points"]["value"]
 
         profile_keys = {}
         for scope in outer_scopes:
             for key, item in scope.profile_keys.items():
                 profile_keys[key] = item["value"]
-        profile_tables = data.pop("_profile_tables", [])
-        if profile_keys or profile_tables:
-            data["profile_txt"] = {
-                "keys": profile_keys,
-                "tables": profile_tables,
-            }
+        if profile_keys:
+            data.setdefault("profile_txt", {})["keys"] = profile_keys
 
-        # Provenance for preflight hints (ignored by compute/render).
         keys_info = {}
         key_uses = []
         for key, item in effective_report_entries.items():
@@ -1373,282 +1111,277 @@ def parse_text(text, source="<input>", name="input.txt", line_map=None):
             "label": tool.get("label", ""),
             "line": tool["line"],
             "profile": profile,
-            "id": str((data.get("uut") or {}).get("nomet") or ""),
+            "id": str((data.get("uut") or {}).get("asset_id") or ""),
             "output_stem": _safe_stem(tool, index, data),
             "data": data,
         })
     return parsed
 
 
-# ---------------------------------------------------------------- legacy
-
-LEGACY_HEADER_RE = re.compile(
-    r"^([A-Za-z][A-Za-z0-9 /._-]*?)\s*:\s*(.*)$"
-)
-LEGACY_TOOL_RE = re.compile(r"^(?:nomet|id)\s*:?\s+(\S+)\s*$", re.I)
-LEGACY_RES_RE = re.compile(
-    r"^res(?:olusi)?\s*:?\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(.*)$", re.I
-)
-LEGACY_KEY_MAP = {
-    "env": "__skip_empty__",
-    "t": "env_t",
-    "suhu": "env_t",
-    "rh": "env_rh",
-    "standard_used": "std",
-    "standards_used": "std",
-    "standard": "std",
-    "standards": "std",
-    "tolerance": "tol",
-    "toleransi": "tol",
-    "teknisi": "tek",
-    "approver": "app",
-    "tanggal_kal": "tgl",
-    "tanggal_kalibrasi": "tgl",
-    "tanggal_terima": "trm",
-    "ref": "ref",
-    "referensi": "ref",
-    "additional_ref": "add",
-    "additional_reference": "add",
-    "referensi_tambahan": "add",
-    "prosedur": "prosedur",
-    "catatan": "footnote",
-    "barometer": "baro",
-    "gravitasi": "grav",
-}
-LEGACY_UNIT_MAP = {
-    "deg c": "deg C", "deg f": "deg F", "c": "deg C", "f": "deg F",
-    "celsius": "deg C", "celcius": "deg C", "fahrenheit": "deg F",
-}
-
-
-def _looks_legacy(text):
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    if any(TAG_RE.match(_strip_inline_comment(line).strip()) for line in lines):
-        return False
-    has_tool = any(LEGACY_TOOL_RE.match(line.strip()) for line in lines)
-    has_sep = any(line.strip() == "--" for line in lines)
-    has_csv_header = any(
-        re.match(r"^sp\s*,", line.strip(), flags=re.I) for line in lines
-    )
-    return has_tool and (has_sep or has_csv_header or True)
-
-
-def upgrade_legacy(text):
-    """Convert a legacy flat ``nomet``/CSV sample into strict G/T/S text.
-
-    Returns ``(converted_text, line_map)``. ``line_map`` maps each generated
-    line to its original source line so parser errors keep real line numbers.
-    """
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    out_lines = []
-    line_map = []
-
-    def emit(line, original_line):
-        out_lines.append(line)
-        line_map.append(original_line)
-
-    index = 0
-    total = len(lines)
-    in_tools = False
-    tool_open = False
-
-    while index < total:
-        raw_line = lines[index]
-        original_line = index + 1
-        line_text = raw_line.strip()
-        if not line_text or line_text == "--":
-            if line_text == "--":
-                in_tools = True
-                if tool_open:
-                    tool_open = False
-                # Ensure next tool starts cleanly.
-                index += 1
-                continue
-            index += 1
-            continue
-        if line_text.startswith("#"):
-            index += 1
-            continue
-
-        tool_match = LEGACY_TOOL_RE.match(line_text)
-        if not in_tools and tool_match:
-            # Legacy file without a '--' separator: tool blocks start here.
-            in_tools = True
-
-        if not in_tools:
-            if True:
-                header = LEGACY_HEADER_RE.match(line_text)
-                if header:
-                    key_norm = _normalize_key(header.group(1))
-                    inline = header.group(2).strip()
-                    value_parts = []
-                    value_line = original_line
-                    if inline:
-                        value_parts.append(inline)
-                    look = index + 1
-                    while look < total:
-                        candidate = lines[look].strip()
-                        if (
-                            not candidate
-                            or candidate == "--"
-                            or candidate.startswith("#")
-                            or LEGACY_HEADER_RE.match(candidate)
-                            or LEGACY_TOOL_RE.match(candidate)
-                        ):
-                            break
-                        value_parts.append(candidate)
-                        look += 1
-                    value = " ".join(part for part in value_parts if part).strip()
-                    canonical = LEGACY_KEY_MAP.get(key_norm)
-                    if canonical is None:
-                        # Try the general alias registry.
-                        canonical = KEY_ALIASES.get(key_norm)
-                    if canonical == "__skip_empty__":
-                        if value:
-                            canonical = "env_t"
-                        else:
-                            canonical = None
-                    if canonical is None:
-                        if value:
-                            raise TxtInputError(
-                                value_line,
-                                f"unknown legacy key {header.group(1).strip()!r}",
-                                "<legacy>",
-                            )
-                        index = look
-                        continue
-                    if not value:
-                        raise TxtInputError(
-                            value_line,
-                            f"legacy key {header.group(1).strip()!r} has no value",
-                            "<legacy>",
-                        )
-                    if canonical in ("env_t", "env_rh", "std"):
-                        value = " ".join(
-                            item for item in re.split(r"[\s,]+", value) if item
-                        )
-                    emit(f"{canonical}: {value}", value_line)
-                    index = look
-                    continue
-                # Unknown non-key line before tools.
-                raise TxtInputError(
-                    original_line,
-                    "legacy file has an unrecognized line before tools; use "
-                    "strict G/T/S format",
-                    "<legacy>",
-                )
-
-        # Tool section (after '--' or after first nomet line).
-        tool_match = LEGACY_TOOL_RE.match(line_text)
-        if tool_match:
-            if tool_open:
-                # Start a new [T] tool; previous scope closes implicitly.
-                pass
-            emit(f"[T {tool_match.group(1)}]", original_line)
-            emit(f"id: {tool_match.group(1)}", original_line)
-            tool_open = True
-            index += 1
-            continue
-        if not tool_open:
+def _parse_profile_value(typ, text, key_label, line, source=None):
+    if typ == "text":
+        return text
+    if typ == "number":
+        return _number(text, f"profile key {key_label!r}", line, source)
+    if typ == "number_list":
+        return _number_list(text, f"profile key {key_label!r}", line, source)
+    if typ == "json_dict":
+        value = _json_value(text, f"profile key {key_label!r}", line, source)
+        if not isinstance(value, dict):
             raise TxtInputError(
-                original_line,
-                "legacy tool block must start with 'nomet <id>'",
-                "<legacy>",
+                line, f"profile key {key_label!r} must be a JSON object", source
             )
-        res_match = LEGACY_RES_RE.match(line_text)
-        if res_match:
-            number = res_match.group(1)
-            unit = res_match.group(2).strip()
-            emit(f"res: {number}", original_line)
-            if unit:
-                normalized_unit = LEGACY_UNIT_MAP.get(unit.lower(), unit)
-                emit(f"unit: {normalized_unit}", original_line)
-            index += 1
+        return value
+    raise TxtInputError(
+        line,
+        f"profile key {key_label!r} has unsupported TXT type {typ!r}",
+        source,
+    )
+
+
+# ---------------------------------------------------------------- convert terms
+
+def convert_terms(text, source, local_maps, profile_hint=None):
+    """Translate user terms to canonical terms and report unknown ones.
+
+    Returns ``(converted_text, unknown_terms)``. The scan is structural (does
+    not evaluate data) so incomplete inputs still convert.
+    """
+    registry = terms.load_registry()
+    unknown = []
+    out_lines = []
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+    file_profile = profile_hint or "general"
+    group_profile = None
+    tool_profile = None
+    section_profile = None
+    active_profile = file_profile
+    table_header_done = True
+    json_active = False
+    json_key = None
+    json_prefix = None
+    json_parts = []
+    json_start_line = 1
+
+    def add_unknown(line_no, term, context):
+        unknown.append({
+            "line": line_no, "term": term, "context": context, "source": source,
+        })
+
+    def resolve_profile_value(value):
+        return str(value or "").strip() or "general"
+
+    def finish_json():
+        nonlocal json_active, json_key, json_prefix, json_parts
+        combined = "\n".join(json_parts)
+        if json_key == "components":
+            try:
+                parsed = json.loads(combined)
+                if isinstance(parsed, list):
+                    translated = []
+                    aliases = local_maps.get("component") or {}
+                    allowed = registry["component_fields"]
+                    for item in parsed:
+                        if isinstance(item, dict):
+                            mapped = {}
+                            for field, val in item.items():
+                                norm = terms.normalize_term(field)
+                                canon = aliases.get(norm)
+                                if canon not in allowed:
+                                    canon = norm if norm in allowed else None
+                                if canon is None:
+                                    add_unknown(json_start_line, field, "component field")
+                                    mapped[field] = val
+                                else:
+                                    mapped[canon] = val
+                            translated.append(mapped)
+                        else:
+                            translated.append(item)
+                    combined = json.dumps(translated, ensure_ascii=False, indent=2)
+            except ValueError:
+                pass
+        out_lines.append(json_prefix)
+        out_lines.append(combined)
+        json_active = False
+        json_key = None
+        json_prefix = None
+        json_parts = []
+
+    for line_no, raw in enumerate(lines, start=1):
+        stripped = _strip_inline_comment(raw).strip()
+
+        if json_active:
+            if not stripped and not json_parts:
+                out_lines.append(raw)
+                continue
+            json_parts.append(raw.strip())
+            if _json_balance("\n".join(json_parts)) <= 0:
+                finish_json()
             continue
-        header = LEGACY_HEADER_RE.match(line_text)
-        if header and not line_text.startswith("sp"):
-            key_norm = _normalize_key(header.group(1))
-            value = header.group(2).strip()
-            canonical = LEGACY_KEY_MAP.get(key_norm) or KEY_ALIASES.get(key_norm)
-            if canonical is None:
-                raise TxtInputError(
-                    original_line,
-                    f"unknown legacy key {header.group(1).strip()!r}",
-                    "<legacy>",
-                )
-            if canonical == "__skip_empty__":
-                if not value:
-                    index += 1
-                    continue
-                canonical = "env_t"
-            if not value:
-                look = index + 1
-                parts = []
-                while look < total:
-                    candidate = lines[look].strip()
-                    if (
-                        not candidate or candidate == "--"
-                        or candidate.startswith("#")
-                        or LEGACY_HEADER_RE.match(candidate)
-                        or LEGACY_TOOL_RE.match(candidate)
-                    ):
-                        break
-                    parts.append(candidate)
-                    look += 1
-                value = " ".join(parts).strip()
-                index = look
+
+        if not stripped:
+            out_lines.append(raw)
+            continue
+        if stripped.startswith("#"):
+            out_lines.append(raw)
+            continue
+
+        tag = TAG_RE.match(stripped)
+        if tag:
+            keyword = tag.group(1).lower()
+            label = (tag.group(2) or "").strip()
+            if keyword in ("g", "group"):
+                group_profile = file_profile
+                tool_profile = None
+                section_profile = None
+                active_profile = group_profile
+                out_lines.append(f"[G {label}]" if label else "[G]")
+            elif keyword in ("t", "tool"):
+                tool_profile = group_profile or file_profile
+                section_profile = None
+                active_profile = tool_profile
+                out_lines.append(f"[T {label}]" if label else "[T]")
             else:
-                index += 1
-            if not value:
-                raise TxtInputError(
-                    original_line,
-                    f"legacy key {header.group(1).strip()!r} has no value",
-                    "<legacy>",
+                section_profile = tool_profile or active_profile
+                active_profile = section_profile
+                out_lines.append(f"[S {label}]" if label else "[S]")
+            table_header_done = False
+            continue
+
+        meta = META_RE.match(stripped)
+        if meta:
+            key_raw = meta.group(1).strip()
+            value = meta.group(2).strip()
+            canonical, origin = terms.resolve_key(
+                key_raw, active_profile, local_maps, registry
+            )
+            if canonical is None:
+                add_unknown(line_no, key_raw, "key")
+                out_lines.append(raw)
+                continue
+            if origin == "core" and canonical == "profile":
+                active_profile = resolve_profile_value(value)
+                if active_profile != "general":
+                    base_pt = terms.load_profile_terms(active_profile)
+                    if not base_pt:
+                        add_unknown(line_no, value, "profile")
+                if section_profile is not None:
+                    section_profile = active_profile
+                elif tool_profile is not None:
+                    tool_profile = active_profile
+                elif group_profile is not None:
+                    group_profile = active_profile
+                else:
+                    file_profile = active_profile
+            if origin == "core" and canonical in ("result_mode", "correction_method"):
+                norm = terms.normalize_term(value)
+                value = local_maps["values"].get(norm, norm)
+            starts_json = value[:1] in ("{", "[")
+            next_is_json = False
+            if not value or starts_json:
+                look = line_no
+                while look < len(lines):
+                    nxt = _strip_inline_comment(lines[look]).strip()
+                    if nxt:
+                        break
+                    look += 1
+                if look < len(lines):
+                    next_is_json = _strip_inline_comment(lines[look]).strip()[:1] in ("{", "[")
+            if starts_json or (not value and next_is_json):
+                json_active = True
+                json_key = canonical if origin == "core" else None
+                json_prefix = f"{canonical}:"
+                json_parts = [value] if value else []
+                json_start_line = line_no
+                if value and _json_balance(value) <= 0:
+                    finish_json()
+                continue
+            out_lines.append(f"{canonical}: {value}".rstrip())
+            continue
+
+        # table header or data row
+        if table_header_done:
+            # Data row: profile tables may have a localizable label in column 0.
+            profile_terms = terms.load_profile_terms(active_profile)
+            table_spec = profile_terms.get("table") or {}
+            tokens = stripped.split()
+            if table_spec and tokens:
+                label = terms.resolve_profile_table_word(
+                    tokens[0], active_profile, local_maps, profile_terms,
+                    allow_suffix=False,
                 )
-            emit(f"{canonical}: {value}", original_line)
+                row_labels = [
+                    terms.normalize_term(item)
+                    for item in (table_spec.get("row_labels") or [])
+                ]
+                if label is None or (row_labels and label not in row_labels):
+                    add_unknown(line_no, tokens[0], "table row label")
+                    out_lines.append(raw)
+                else:
+                    tokens[0] = label
+                    out_lines.append(" ".join(tokens))
+            else:
+                out_lines.append(raw)
             continue
-        # CSV/whitespace table header or row: comma becomes whitespace.
-        converted = " ".join(
-            token for token in line_text.replace(",", " ").split() if token
-        )
-        if not converted:
-            index += 1
-            continue
-        # If tool has opened, keep lines. A new tool's metadata keys are above
-        # its table; legacy tool metadata order is nomet, res, header, rows.
-        emit(converted, original_line)
-        index += 1
 
-    return "\n".join(out_lines) + "\n", line_map
+        # header line
+        profile_terms = terms.load_profile_terms(active_profile)
+        table_spec = profile_terms.get("table") or {}
+        tokens = stripped.split()
+        if table_spec and tokens:
+            first = terms.resolve_profile_table_word(
+                tokens[0], active_profile, local_maps, profile_terms,
+                allow_suffix=False,
+            )
+            if first is not None and first == terms.normalize_term(table_spec.get("label_column") or ""):
+                converted = [first]
+                for token in tokens[1:]:
+                    resolved = terms.resolve_profile_table_word(
+                        token, active_profile, local_maps, profile_terms,
+                        allow_suffix=True,
+                    )
+                    if resolved is None:
+                        add_unknown(line_no, token, "table header")
+                        converted.append(token)
+                    else:
+                        converted.append(resolved)
+                out_lines.append(" ".join(converted))
+                table_header_done = True
+                continue
+        converted = []
+        ok = True
+        for token in tokens:
+            resolved = terms.resolve_core_table_header(token, local_maps, registry)
+            if resolved is None:
+                add_unknown(line_no, token, "table header")
+                converted.append(token)
+                ok = False
+            else:
+                converted.append(resolved)
+        out_lines.append(" ".join(converted))
+        table_header_done = True
+
+    return "\n".join(out_lines) + ("\n" if text.endswith("\n") else ""), unknown
 
 
-def parse_file(path):
+def parse_file(path, local_naming_path=None):
     try:
         with open(path, encoding="utf-8-sig") as handle:
             text = handle.read()
     except OSError as exc:
         raise TxtInputError(1, f"cannot read {path}: {exc}", path)
-    if _looks_legacy(text):
-        try:
-            converted, line_map = upgrade_legacy(text)
-        except TxtInputError as exc:
-            raise TxtInputError(exc.line, exc.message, path)
-        return parse_text(converted, source=path, name=path, line_map=line_map)
-    return parse_text(text, source=path, name=path)
-
-
-def parse_string(text, source="<input>"):
-    """Parse TXT text (auto-detecting legacy) for tests and tooling."""
-    text = str(text).lstrip("\ufeff")
-    if _looks_legacy(text):
-        converted, line_map = upgrade_legacy(text)
-        return parse_text(converted, source=source, line_map=line_map)
-    return parse_text(text, source=source)
+    if local_naming_path is None:
+        candidate = os.path.join(os.path.dirname(os.path.abspath(path)), "local_naming.txt")
+        if os.path.isfile(candidate):
+            local_naming_path = candidate
+    local_maps = terms.load_local_naming(local_naming_path)
+    return parse_text(text, source=path, name=path, local_maps=local_maps)
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Parse compact G/T/S calibration TXT into internal JSON."
+        description="Parse calibration TXT into canonical internal JSON."
     )
     parser.add_argument("input", help="TXT input file")
     parser.add_argument(
@@ -1660,23 +1393,49 @@ def main():
         help="Parse/validate only; do not write JSON files",
     )
     parser.add_argument(
-        "--upgrade", action="store_true",
-        help="Print strict G/T/S TXT upgraded from a legacy sample",
+        "--local-naming", default=None,
+        help="Optional user local_naming.txt (overrides/extends the bundled file)",
+    )
+    parser.add_argument(
+        "--convert", action="store_true",
+        help="Translate user terms to canonical terms; report unknown terms",
+    )
+    parser.add_argument(
+        "--out", default=None,
+        help="Output file for --convert",
     )
     args = parser.parse_args()
 
     try:
-        if args.upgrade:
+        if args.convert:
             with open(args.input, encoding="utf-8-sig") as handle:
                 text = handle.read()
-            converted, _ = upgrade_legacy(text)
-            sys.stdout.write(converted)
+            naming_path = args.local_naming
+            if naming_path is None:
+                candidate = os.path.join(
+                    os.path.dirname(os.path.abspath(args.input)), "local_naming.txt"
+                )
+                if os.path.isfile(candidate):
+                    naming_path = candidate
+            local_maps = terms.load_local_naming(naming_path)
+            converted, unknown = convert_terms(text, args.input, local_maps)
+            if args.out:
+                with open(args.out, "w", encoding="utf-8") as handle:
+                    handle.write(converted)
+            print(json.dumps({
+                "ok": not unknown,
+                "source": os.path.abspath(args.input),
+                "output": os.path.abspath(args.out) if args.out else None,
+                "unknown_terms": unknown,
+            }, ensure_ascii=False, indent=2))
+            if unknown:
+                raise SystemExit(2)
             return
-        tools = parse_file(args.input)
+        tools = parse_file(args.input, local_naming_path=args.local_naming)
     except TxtInputError as exc:
         sys.stderr.write(f"ERROR {args.input}:{exc.line}: {exc.message}\n")
         raise SystemExit(2)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         sys.stderr.write(f"ERROR {args.input}: {exc}\n")
         raise SystemExit(2)
 

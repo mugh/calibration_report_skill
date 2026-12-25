@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+cache/
+work/
+*.pdf
+
+# User-owned configuration and assets are local only; ship just the examples.
+user/*
+!user/README.md
+!user/standards_source.example.md

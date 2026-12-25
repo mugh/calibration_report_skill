@@ -29,105 +29,32 @@ from compute import (  # noqa: E402
     section_view,
 )
 
+import terms  # noqa: E402
+
+_REGISTRY = terms.load_registry()
+
 SCALAR_HINTS = {
-    "CERT_NO": "report certificate number (input cert_no or lab.cert_no)",
-    "NO_CERT": "report certificate number (input cert_no or lab.cert_no)",
-    "UUT_NO_CERT": "instrument's own certificate (uut.no_cer)",
-    "STD_NO_CERT": "standard certificate numbers (standards[].no_cer)",
-    "NOMET": "uut.nomet",
-    "NAMA": "uut.nama",
-    "MEREK": "uut.merek",
-    "RANGE": "uut.range",
-    "SN": "uut.sn",
-    "TIPE": "uut.tipe",
-    "RESOLUSI": "uut.resolusi",
-    "REFERENSI": "uut.referensi",
-    "ALAMAT": "uut.alamat",
-    "PELANGGAN": "uut.pelanggan",
-    "LOKASI": "uut.lokasi",
-    "TGL_TERIMA": "uut.tanggal_terima",
-    "TGL_KAL": "uut.tanggal_kalibrasi",
-    "TEKNISI": "uut.teknisi",
-    "APPROVER": "uut.approver",
-    "BESARAN": "quantity",
-    "INPUT_TYPE": "input_type",
-    "SUHU": "environment.temperature readings",
-    "RH": "environment.humidity readings",
-    "BARO": "barometer",
-    "GRAV": "gravitation",
-    "PROSEDUR": "lab.procedure",
-    "ADDITIONAL_REFERENCE": "additional_reference",
-    "REFERENSI_TAMBAHAN": "additional_reference",
-    "INSTRUMEN": "standards[]",
-    "INSTRUMEN_KOREKSI": "standards[] with role standard",
-    "INSTRUMEN_ENV": "standards[] with role environment",
-    "STD_LIST": "standards[]",
-    "FOOTNOTE": "footnote",
-    "DOC_NO": "lab.doc_no",
-    "LOGO": "accreditation logo asset (assets/logo_iso17025.png or input logo_file)",
+    token: description
+    for token, description in _REGISTRY["tokens"]["scalars"].items()
 }
+SCALAR_HINTS.update({
+    "ISO17025_LOGO": "accreditation logo asset (assets/logo_iso17025.png or input iso17025_logo_file)",
+})
 
 ROW_SUFFIX_HINTS = {
-    "SP": "setpoint",
-    "UUT": "uut readings",
-    "STD": "standard readings",
-    "CSTD": "standard readings + corrections",
-    "CORR": "standard corrections",
-    "RES": "result",
-    "UNC": "uncertainty result",
-    "TOL": "tolerance/conformity",
-    "RESO": "uut.resolusi",
+    suffix: description
+    for suffix, description in _REGISTRY["tokens"]["row_fields"].items()
 }
 
 SKIP_MISSING_PATTERNS = (
-    r"^(?:S\d+_)?R\d+_(?:S|U|RAW)\d+$",
-    r"(?:PCTERR|PCTRES)",
+    r"^(?:S\d+_)?R\d+_(?:STANDARD|UUT|RAW)_\d+$",
+    r"ERROR_PERCENT",
 )
 
-# Core template token -> canonical TXT metadata key (see references/txt-format.md).
-TXT_TOKEN_KEYS = {
-    "NOMET": ("id",),
-    "NAMA": ("nama",),
-    "MEREK": ("merek",),
-    "TIPE": ("tipe",),
-    "SN": ("sn",),
-    "RANGE": ("range",),
-    "RESOLUSI": ("res",),
-    "TGL_KAL": ("tgl",),
-    "TGL_TERIMA": ("trm",),
-    "TEKNISI": ("tek",),
-    "APPROVER": ("app",),
-    "PELANGGAN": ("pelanggan",),
-    "ALAMAT": ("alamat",),
-    "LOKASI": ("lokasi",),
-    "REFERENSI": ("ref",),
-    "ADDITIONAL_REFERENCE": ("add",),
-    "REFERENSI_TAMBAHAN": ("add",),
-    "CERT_NO": ("cert_no",),
-    "NO_CERT": ("cert_no",),
-    "UUT_NO_CERT": ("no_cer",),
-    "QUANTITY": ("quantity",),
-    "BESARAN": ("quantity",),
-    "INPUT_TYPE": ("input_type",),
-    "PROSEDUR": ("prosedur",),
-    "DOC_NO": ("doc_no",),
-    "FOOTNOTE": ("footnote",),
-    "BARO": ("baro",),
-    "GRAV": ("grav",),
-    "SUHU": ("env_t",),
-    "RH": ("env_rh",),
-    "STD_LIST": ("std",),
-    "INSTRUMEN": ("std",),
-    "INSTRUMEN_KOREKSI": ("std",),
-    "INSTRUMEN_ENV": ("env_alat",),
-    "STD_NO_CERT": ("std",),
-    "UNIT": ("unit",),
-    "RESULT_LABEL": ("result_mode",),
-    "TOLERANSI": ("tol",),
-    "CONFORMITY": ("tol",),
-    "RULE": ("tol",),
-    "RESULT_MODE": ("result_mode",),
-}
+TXT_TOKEN_KEYS = {}
+for _key, _spec in _REGISTRY["inputs"].items():
+    for _token in _spec.get("tokens") or []:
+        TXT_TOKEN_KEYS[_token] = (_key,)
 
 
 def build_values_for_template(data, result, section=None, tokens=()):
@@ -176,22 +103,22 @@ def build_values_for_template(data, result, section=None, tokens=()):
         )
         for standards in sources:
             for std in standards:
-                key = str(std.get("nomet"))
+                key = str(std.get("asset_id"))
                 if key not in seen:
                     seen.add(key)
                     all_standards.append(std)
-        values["INSTRUMEN"] = render.instrument_text(all_standards)
-        values["INSTRUMEN_KOREKSI"] = render.instrument_text(
+        values["INSTRUMENTS"] = render.instrument_text(all_standards)
+        values["INSTRUMENTS_CORRECTION"] = render.instrument_text(
             all_standards, roles=("standard",)
         )
-        values["INSTRUMEN_ENV"] = render.instrument_text(
+        values["INSTRUMENTS_ENVIRONMENT"] = render.instrument_text(
             all_standards, roles=("environment",)
         )
         resolutions = {
-            (item.get("uut") or {}).get("resolusi") for item in section_results
+            (item.get("uut") or {}).get("resolution") for item in section_results
         }
         if len(resolutions) > 1:
-            values["RESOLUSI"] = "Per section"
+            values["RESOLUTION"] = "Per section"
         limits = {
             f"S{index}_": len(sec_result.get("points", []))
             for index, sec_result in enumerate(section_results, start=1)
@@ -232,9 +159,9 @@ def hint_for(token):
     base = re.sub(r"^S\d+_", "", token)
     if base in SCALAR_HINTS:
         return "Provide " + SCALAR_HINTS[base] + " in input JSON."
-    if base.startswith("SUHU_") or base.startswith("ENV_TEMP_"):
+    if base.startswith("ENV_TEMPERATURE"):
         return "Provide environment.temperature readings in input JSON."
-    if base.startswith("RH_") or base.startswith("ENV_RH_"):
+    if base.startswith("ENV_HUMIDITY"):
         return "Provide environment.humidity readings in input JSON."
     match = re.fullmatch(r"R(\d+)_([A-Z0-9_]+)", base)
     if match:
@@ -271,24 +198,26 @@ def txt_hint_for(token, txt):
         return None
     base = re.sub(r"^S\d+_", "", token)
     keys = TXT_TOKEN_KEYS.get(base)
-    if keys is None and (base.startswith("SUHU") or base.startswith("ENV_TEMP")):
+    if keys is None and base.startswith("ENV_TEMPERATURE"):
         if base.endswith("_UNIT"):
-            keys = ("env_t_unit",)
+            keys = ("env_temperature_unit",)
         elif base.endswith("_RES"):
-            keys = ("env_t_res",)
+            keys = ("env_temperature_resolution",)
         elif base.endswith("_U"):
-            keys = ("env_t_cert_u", "env_t_cert_k")
+            keys = ("env_temperature_cert_u", "env_temperature_cert_k")
+        elif base.endswith("_UNIT"):
+            keys = ("env_temperature_unit",)
         else:
-            keys = ("env_t",)
-    if keys is None and (base.startswith("RH") or base.startswith("ENV_RH")):
+            keys = ("env_temperature",)
+    if keys is None and base.startswith("ENV_HUMIDITY"):
         if base.endswith("_UNIT"):
-            keys = ("env_rh_unit",)
+            keys = ("env_humidity_unit",)
         elif base.endswith("_RES"):
-            keys = ("env_rh_res",)
+            keys = ("env_humidity_resolution",)
         elif base.endswith("_U"):
-            keys = ("env_rh_cert_u", "env_rh_cert_k")
+            keys = ("env_humidity_cert_u", "env_humidity_cert_k")
         else:
-            keys = ("env_rh",)
+            keys = ("env_humidity",)
     if keys:
         found_key, info = _txt_key_lookup(txt, keys)
         if found_key:
@@ -311,34 +240,34 @@ def txt_hint_for(token, txt):
         suffix = row.group(2)
         columns = txt.get("columns") or {}
         tables = txt.get("tables") or []
-        if suffix == "SP":
+        if suffix == "SETPOINT":
             if not columns.get("sp"):
                 return (
                     "TXT has no setpoint column; add a data table under "
-                    "[T] or [S] with whitespace header 'sp inst std' and rows."
+                    "[T] or [S] with whitespace header 'setpoint uut standard' and rows."
                 )
-        elif suffix in ("UUT",) or re.fullmatch(r"U\d+", suffix):
+        elif suffix == "UUT" or re.fullmatch(r"UUT_\d+", suffix):
             if not columns.get("inst"):
                 return (
-                    "TXT data table has no 'inst' column; add columns "
-                    "'inst' (or inst1 inst2 ...) to the table header and one "
+                    "TXT data table has no 'uut' column; add columns "
+                    "'uut' (or uut1 uut2 ...) to the table header and one "
                     "reading per row."
                 )
             if columns.get("inst", 0) == 0:
                 return (
-                    "TXT data table has no 'inst' column; add 'inst' to the "
+                    "TXT data table has no 'uut' column; add 'uut' to the "
                     "table header."
                 )
-        elif suffix in ("STD", "CSTD") or re.fullmatch(r"S\d+", suffix):
+        elif suffix in ("STANDARD", "STANDARD_CORRECTED", "CORRECTION") or re.fullmatch(r"STANDARD_\d+", suffix):
             if not columns.get("std"):
                 return (
-                    "TXT data table has no 'std' column; add 'std' (or "
-                    "std1 std2 ...) to the table header, or provide a "
-                    "'std: [...]' JSON key for standard identities."
+                    "TXT data table has no 'standard' column; add 'standard' (or "
+                    "standard1 standard2 ...) to the table header, or provide a "
+                    "'standards: [...]' JSON key for standard identities."
                 )
             if columns.get("std", 0) == 0:
                 return (
-                    "TXT data table has no 'std' column; add 'std' to the "
+                    "TXT data table has no 'standard' column; add 'standard' to the "
                     "table header."
                 )
         if tables:
@@ -351,7 +280,7 @@ def txt_hint_for(token, txt):
             )
         return (
             "TXT has no data table; add a whitespace table header such as "
-            "'sp inst std' followed by one row per setpoint under [T] or [S]."
+            "'setpoint uut standard' followed by one row per setpoint under [T] or [S]."
         )
 
     if re.search(r"_\d+_[A-Z0-9_]+$", base):
@@ -384,38 +313,39 @@ def blocker_txt_hints(blockers, txt):
             else:
                 hint = (
                     "TXT has no data table; add a whitespace table header "
-                    "'sp inst std' with rows under [T] or [S], or add a "
+                    "'setpoint uut standard' with rows under [T] or [S], or add a "
                     "'points: [...]' JSON key in [S]/[T] scope."
                 )
         elif "frequency" in low or "generator" in low:
             hint = (
-                "Add the frequency generator to a 'std: [...]' JSON list at "
-                "[T]/[G]/file scope (nomet, function/role metadata, "
+                "Add the frequency generator to a 'standards: [...]' JSON list at "
+                "[T]/[G]/file scope (asset_id, function/role metadata, "
                 "corrections) and list the standard in the data table."
             )
         elif "counter" in low or "timer" in low:
             hint = (
-                "Add the counter/timer to a 'std: [...]' JSON list at "
+                "Add the counter/timer to a 'standards: [...]' JSON list at "
                 "[T]/[G]/file scope (function counter_timer, corrections) "
                 "and list the standard in the data table."
             )
         elif "standard" in low or "std" in low:
             hint = (
-                "Add or fix the 'std: [...]' JSON list at [T]/[G]/file scope "
-                "(standard identity, due date, corrections); 'std' table "
+                "Add or fix the 'standards: [...]' JSON list at [T]/[G]/file scope "
+                "(standard identity, due date, corrections); 'standard' table "
                 "columns carry only readings."
             )
         elif "tol" in low or "tolerance" in low:
             hint = (
-                "Add 'tol: <number>' (or 'tol: <n>% of setpoint', or JSON) at "
-                "file/[G]/[T] scope; a [S] 'tol' overrides it per section."
+                "Add 'tolerance: <expression>' (for example '1.0' or '5% * setpoint') "
+                "or a 'conformity: {...}' JSON object at file/[G]/[T] scope; a [S] "
+                "value overrides it per section."
             )
         elif "presentation" in low or "variant" in low:
             hint = "Add 'presentation: <variant>' at file/[G]/[T] scope."
         elif "temperature" in low or "suhu" in low or "humidity" in low or "environment" in low:
             hint = (
-                "Add 'suhu:' and/or 'rh:' reading lists at file/[G]/[T] scope "
-                "(space-separated numbers)."
+                "Add 'env_temperature:' and/or 'env_humidity:' reading lists at "
+                "file/[G]/[T] scope (space-separated numbers)."
             )
         elif "component" in low or "uncertainty" in low:
             hint = (
@@ -431,14 +361,14 @@ def blocker_txt_hints(blockers, txt):
             if columns:
                 hint = (
                     "Check the TXT metadata keys and data table columns "
-                    f"(sp={columns.get('sp')}, inst={columns.get('inst')}, "
-                    f"std={columns.get('std')}); fill or add the missing key "
+                    f"(setpoint={columns.get('sp')}, uut={columns.get('inst')}, "
+                    f"standard={columns.get('std')}); fill or add the missing key "
                     "or table column."
                 )
             else:
                 hint = (
                     "Check the TXT metadata keys (key: value) and add a data "
-                    "table with 'sp inst std' columns if readings are needed."
+                    "table with 'setpoint uut standard' columns if readings are needed."
                 )
         hints.append({"blocker": str(blocker), "txt_hint": hint})
     return hints
@@ -457,25 +387,6 @@ def check_template(data, result, template, section=None):
     warnings = []
     txt = _txt_meta(data)
     input_format = "txt" if txt else "json"
-    if multiple and os.path.abspath(template) == os.path.abspath(render.BASE):
-        missing.append({
-            "token": "(base template)",
-            "issue": "template_capability",
-            "hint": (
-                "The base template supports one section only. Provide a custom "
-                "multi-section LaTeX template (.tex) with [[SECTION_BEGIN]] "
-                "blocks."
-            ),
-        })
-        return {
-            "ok": False,
-            "template": template,
-            "input_format": input_format,
-            "missing": missing,
-            "warnings": warnings,
-            "tokens_checked": len(tokens),
-        }
-
     for token in tokens:
         if token_trimmed(token, limits, group_limits):
             continue
@@ -523,8 +434,8 @@ def main():
     parser.add_argument(
         "--template", default=None,
         help=(
-            "Registry template id or .tex path; default is the profile's "
-            "registered default template (base for general)"
+            "Template id or .tex path; default is the profile's registered "
+            "default (general requires an explicit template)"
         ),
     )
     parser.add_argument("--section", default=None)
@@ -547,7 +458,7 @@ def main():
         presentation=data.get("presentation"),
     )
     try:
-        args.template = template_registry.resolve_template_ref(requested_template)
+        args.template = template_registry.resolve_template_ref(requested_template, profile=template_profile)
     except SystemExit:
         args.template = os.path.abspath(requested_template)
     gate_ok, gate_info = template_registry.verify_template(

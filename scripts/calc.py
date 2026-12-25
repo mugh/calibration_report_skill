@@ -8,7 +8,7 @@ compiled with Tectonic (XeLaTeX fallback); no DOCX/officecli stage is used.
 
 Usage:
     python calc.py --input input.json --result result.json \
-        --out Laporan_<nomet>_<YYYYMMDD>_perhitungan.pdf
+        --out Laporan_<asset_id>_<YYYYMMDD>_perhitungan.pdf
 """
 
 import argparse
@@ -296,10 +296,17 @@ def raw_standard_decimals(data):
     for std in data.get("standards", []) or []:
         if std.get("role", "standard") != "standard":
             continue
-        dec = decimals_from_resolution(std.get("resolusi"))
+        dec = decimals_from_resolution(std.get("resolution"))
         if dec is not None:
             decimals.append(dec)
     return max(decimals) if decimals else 3
+
+
+def _conversion_text(factor, offset, std_unit, unit):
+    text = f"{unit} = {std_unit} x {fnum(factor)}"
+    if offset not in (None, 0, 0.0):
+        text += f" + {fnum(offset)}"
+    return text
 
 
 def build_calc(data, result):
@@ -330,12 +337,17 @@ def build_calc(data, result):
         factor = float(factor) if factor not in (None, "") else None
     except (TypeError, ValueError):
         factor = None
+    offset = conversion.get("offset", result_conversion.get("offset", 0.0))
+    try:
+        offset = float(offset) if offset not in (None, "") else 0.0
+    except (TypeError, ValueError):
+        offset = 0.0
     has_conversion = bool(conversion)
 
     points = result.get("points", [])
     uut_dec = result_uut.get("decimals")
     if uut_dec is None:
-        uut_dec = decimals_from_resolution(uut.get("resolusi"))
+        uut_dec = decimals_from_resolution(uut.get("resolution"))
     raw_std_dec = raw_standard_decimals(data)
     first_dec = points[0].get("decimals", {}) if points else {}
     result_dec = first_dec.get("result")
@@ -346,15 +358,13 @@ def build_calc(data, result):
     result_label = "Correction" if result_mode == "correction" else "Deviation"
 
     std_cert = ", ".join(
-        str(std.get("no_cer"))
+        str(std.get("certificate_number"))
         for std in correction_standards
-        if std.get("no_cer")
+        if std.get("certificate_number")
     ) or "-"
-    uut_cert = uut.get("no_cer") or uut.get("no_cert") or "-"
+    uut_cert = "-"
     report_cert = (
-        data.get("cert_no")
-        or data.get("lab", {}).get("cert_no")
-        or "-"
+        data.get("certificate_number") or "-"
     )
 
     holder = Builder()
@@ -373,20 +383,20 @@ def build_calc(data, result):
     holder.para("1. CALIBRATED INSTRUMENT INFORMATION", bold=True, size="11pt",
                 spaceBefore="4pt", spaceAfter="4pt")
     info_rows = [
-        ["Nomet", uut.get("nomet", "-"), "Name", uut.get("nama", "-")],
-        ["Manufacturer", uut.get("merek", "-"), "Type / Model", uut.get("tipe", "-")],
-        ["Serial Number", uut.get("sn", "-"), "Range", uut.get("range", "-")],
-        ["Resolution", f'{fmt(uut.get("resolusi"), uut_dec)} {unit}'.strip(),
-         "Reference", uut.get("referensi", "-")],
-        ["Customer", uut.get("pelanggan", "-"), "Location", uut.get("lokasi", "-")],
-        ["Date received", fmt_date(uut.get("tanggal_terima")),
-         "Calibration date", fmt_date(uut.get("tanggal_kalibrasi"))],
-        ["Calibrated by", uut.get("teknisi", "-"),
+        ["Asset ID", uut.get("asset_id", "-"), "Name", uut.get("instrument_name", "-")],
+        ["Manufacturer", uut.get("manufacturer", "-"), "Type / Model", uut.get("model", "-")],
+        ["Serial Number", uut.get("serial_number", "-"), "Range", uut.get("range", "-")],
+        ["Resolution", f'{fmt(uut.get("resolution"), uut_dec)} {unit}'.strip(),
+         "Reference", uut.get("reference", "-")],
+        ["Customer", uut.get("customer", "-"), "Location", uut.get("calibration_location", "-")],
+        ["Date received", fmt_date(uut.get("received_date")),
+         "Calibration date", fmt_date(uut.get("calibration_date"))],
+        ["Calibrated by", uut.get("technician", "-"),
          "Approved by", uut.get("approver", "-")],
-        ["Report Certificate No.", report_cert, "Instrument Certificate No.", uut_cert],
+        ["Report Certificate Number", report_cert, "Standards used", len(correction_standards)],
         ["No. Certificate Standard", std_cert, "Result", result_label],
         ["Conversion", (
-            f"1 {std_unit} = {fnum(factor)} {unit}"
+            _conversion_text(factor, offset, std_unit, unit)
             if has_conversion else "None"
         ), "Quantity / Input Type", (
             f"{data.get('quantity', '-')} / {data.get('input_type', '-')}"
@@ -398,22 +408,22 @@ def build_calc(data, result):
     holder.para("Standards used", bold=True, size="10pt",
                 spaceBefore="8pt", spaceAfter="3pt")
     std_rows = [[
-        "Nomet", "Name", "No Cert", "Due", "Allowed", "Unit",
+        "Asset ID", "Name", "Certificate Number", "Due", "Allowed", "Unit",
         "Resolution", "Cert U", "k", "Drift", "Traceability",
     ]]
     for std in correction_standards:
         std_rows.append([
-            std.get("nomet", "-"),
-            std.get("nama", "-"),
-            std.get("no_cer", "-"),
-            fmt_date(std.get("due")),
+            std.get("asset_id", "-"),
+            std.get("name", "-"),
+            std.get("certificate_number", "-"),
+            fmt_date(std.get("due_date")),
             std.get("allowed", "-"),
             std.get("unit", std_unit),
-            fnum(std.get("resolusi")),
-            fnum(std.get("cert_U")),
+            fnum(std.get("resolution")),
+            fnum(std.get("cert_u")),
             fnum(std.get("cert_k")),
             std.get("drift", "-"),
-            std.get("traceable", "-"),
+            std.get("traceability", "-"),
         ])
     if len(std_rows) == 1:
         std_rows.append(["-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"])
@@ -461,9 +471,10 @@ def build_calc(data, result):
                 spaceAfter="3pt")
     if has_conversion:
         holder.para(
-            f"Conversion: 1 {std_unit} = {fnum(factor)} {unit}. "
+            f"Conversion: {_conversion_text(factor, offset, std_unit, unit)}. "
             f"Standard + correction is calculated in {std_unit}, then converted "
-            f"to {unit}.",
+            f"to {unit} (offset applies to absolute readings only, not corrections "
+            "or uncertainty).",
             size="8.5pt", spaceAfter="4pt",
         )
     else:
@@ -521,7 +532,7 @@ def build_calc(data, result):
 
         for corr in point.get("corrections", []):
             holder.para(
-                f"Correction {corr.get('nomet')}: C({fmt(point.get('std_mean_raw'), raw_std_dec)} "
+                f"Correction {corr.get('asset_id')}: C({fmt(point.get('std_mean_raw'), raw_std_dec)} "
                 f"{std_unit}) = {fmt(corr.get('value'), raw_std_dec)} {std_unit} "
                 f"[{corr.get('status')}; {corr.get('detail')}]; total = "
                 f"{fmt(point.get('std_correction_raw'), raw_std_dec)} {std_unit}",
@@ -534,9 +545,10 @@ def build_calc(data, result):
             size="8.5pt", spaceAfter="1pt",
         )
         if has_conversion:
+            offset_suffix = f" + {fnum(offset)}" if offset not in (None, 0, 0.0) else ""
             holder.para(
                 f"Conversion to UUT unit = {fmt(point.get('std_corrected_raw'), raw_std_dec)} "
-                f"{std_unit} x {fnum(factor)} = "
+                f"{std_unit} x {fnum(factor)}{offset_suffix} = "
                 f"{fmt(point.get('std_corrected'), first_dec.get('std'))} {unit}",
                 size="8.5pt", spaceAfter="1pt",
             )
@@ -612,7 +624,7 @@ def build_calc(data, result):
             bold=True, size="10pt", spaceBefore="8pt", spaceAfter="2pt",
         )
         comp_rows = [[
-            "No", "Component", "Type", "Distribution", "ui", "Unit ui",
+            "No", "Component", "Type", "Domain", "ui", "Unit ui",
             "c template", "effective c", f"c x ui ({unit})", "dof",
         ]]
         for idx, comp in enumerate(point.get("components", []), start=1):
@@ -621,7 +633,7 @@ def build_calc(data, result):
                 idx,
                 comp.get("name", "-"),
                 comp.get("type", "-"),
-                comp.get("distribution", "-"),
+                comp.get("domain", "-"),
                 fnum(comp.get("ui")),
                 comp_unit,
                 fnum(comp.get("c_template")),
@@ -729,11 +741,16 @@ def section_context(common, section, result):
     view = section_view(common, section)
     conversion = view.get("conversion") or {}
     factor = 1.0
+    offset = 0.0
     if conversion:
         try:
             factor = float(conversion.get("factor"))
         except (TypeError, ValueError):
             factor = 1.0
+        try:
+            offset = float(conversion.get("offset", 0.0))
+        except (TypeError, ValueError):
+            offset = 0.0
     has_conversion = bool(conversion)
     result_uut = result.get("uut", {}) or {}
     unit = unit_text(
@@ -767,10 +784,11 @@ def section_context(common, section, result):
         "unit": unit,
         "std_unit": std_unit,
         "factor": factor,
+        "offset": offset,
         "has_conversion": has_conversion,
         "points": points,
         "uut_dec": uut_dec,
-        "uut_res": result_uut.get("resolusi"),
+        "uut_res": result_uut.get("resolution"),
         "raw_std_dec": raw_std_dec,
         "result_dec": result_dec,
         "result_mode": result_mode,
@@ -790,24 +808,20 @@ def build_calc_multi(data, result):
         for section, section_result in zip(sections, section_results)
     ]
     uut = common.get("uut", {}) or {}
-    report_cert = (
-        common.get("cert_no")
-        or common.get("lab", {}).get("cert_no")
-        or "-"
-    )
-    uut_cert = uut.get("no_cer") or uut.get("no_cert") or "-"
+    report_cert = common.get("certificate_number") or "-"
+    uut_cert = "-"
 
     all_standards = {}
     for ctx in contexts:
         for std in ctx["view"].get("standards", []) or []:
-            key = (str(std.get("nomet")), str(std.get("unit")))
+            key = (str(std.get("asset_id")), str(std.get("unit")))
             all_standards[key] = std
     correction_standards = [
         std for std in all_standards.values()
         if std.get("role", "standard") == "standard"
     ]
     std_cert = ", ".join(
-        str(std.get("no_cer")) for std in correction_standards if std.get("no_cer")
+        str(std.get("certificate_number")) for std in correction_standards if std.get("certificate_number")
     ) or "-"
 
     resolutions = {ctx["uut_res"] for ctx in contexts}
@@ -831,16 +845,16 @@ def build_calc_multi(data, result):
         bold=True, size="11pt", spaceBefore="4pt", spaceAfter="4pt",
     )
     info_rows = [
-        ["Nomet", uut.get("nomet", "-"), "Name", uut.get("nama", "-")],
-        ["Manufacturer", uut.get("merek", "-"), "Type / Model", uut.get("tipe", "-")],
-        ["Serial Number", uut.get("sn", "-"), "Range", uut.get("range", "-")],
-        ["Resolution", resolution, "Reference", uut.get("referensi", "-")],
-        ["Customer", uut.get("pelanggan", "-"), "Location", uut.get("lokasi", "-")],
-        ["Date received", fmt_date(uut.get("tanggal_terima")),
-         "Calibration date", fmt_date(uut.get("tanggal_kalibrasi"))],
-        ["Calibrated by", uut.get("teknisi", "-"),
+        ["Asset ID", uut.get("asset_id", "-"), "Name", uut.get("instrument_name", "-")],
+        ["Manufacturer", uut.get("manufacturer", "-"), "Type / Model", uut.get("model", "-")],
+        ["Serial Number", uut.get("serial_number", "-"), "Range", uut.get("range", "-")],
+        ["Resolution", resolution, "Reference", uut.get("reference", "-")],
+        ["Customer", uut.get("customer", "-"), "Location", uut.get("calibration_location", "-")],
+        ["Date received", fmt_date(uut.get("received_date")),
+         "Calibration date", fmt_date(uut.get("calibration_date"))],
+        ["Calibrated by", uut.get("technician", "-"),
          "Approved by", uut.get("approver", "-")],
-        ["Report Certificate No.", report_cert, "Instrument Certificate No.", uut_cert],
+        ["Report Certificate Number", report_cert, "Standards used", len(correction_standards)],
         ["Standard Certificate No.", std_cert, "Number of sections", str(len(contexts))],
         ["Sections", ", ".join(
             f"{ctx['section'].get('label')} ({ctx['unit']})" for ctx in contexts
@@ -852,22 +866,22 @@ def build_calc_multi(data, result):
     holder.para("Standards used", bold=True, size="10pt",
                 spaceBefore="8pt", spaceAfter="3pt")
     std_rows = [[
-        "Nomet", "Name", "No Cert", "Due", "Allowed", "Unit",
+        "Asset ID", "Name", "Certificate Number", "Due", "Allowed", "Unit",
         "Resolution", "Cert U", "k", "Drift", "Traceability",
     ]]
     for std in correction_standards:
         std_rows.append([
-            std.get("nomet", "-"),
-            std.get("nama", "-"),
-            std.get("no_cer", "-"),
-            fmt_date(std.get("due")),
+            std.get("asset_id", "-"),
+            std.get("name", "-"),
+            std.get("certificate_number", "-"),
+            fmt_date(std.get("due_date")),
             std.get("allowed", "-"),
             std.get("unit") or "-",
-            fnum(std.get("resolusi")),
-            fnum(std.get("cert_U")),
+            fnum(std.get("resolution")),
+            fnum(std.get("cert_u")),
             fnum(std.get("cert_k")),
             std.get("drift", "-"),
-            std.get("traceable", "-"),
+            std.get("traceability", "-"),
         ])
     if len(std_rows) == 1:
         std_rows.append(["-"] * 11)
@@ -879,6 +893,7 @@ def build_calc_multi(data, result):
         unit = ctx["unit"]
         std_unit = ctx["std_unit"]
         factor = ctx["factor"]
+        offset = ctx.get("offset", 0.0)
         has_conversion = ctx["has_conversion"]
         points = ctx["points"]
         uut_dec = ctx["uut_dec"]
@@ -930,8 +945,9 @@ def build_calc_multi(data, result):
                     spaceAfter="3pt")
         if has_conversion:
             holder.para(
-                f"Conversion: 1 {std_unit} = {fnum(factor)} {unit}. Standard + "
-                f"correction is calculated in {std_unit}, then converted to {unit}.",
+                f"Conversion: {_conversion_text(factor, ctx['offset'], std_unit, unit)}. "
+                f"Standard + correction is calculated in {std_unit}, then converted "
+                f"to {unit} (offset applies to absolute readings only).",
                 size="8.5pt", spaceAfter="4pt",
             )
         else:
@@ -941,12 +957,15 @@ def build_calc_multi(data, result):
             )
         for point in points:
             if has_conversion:
+                offset_suffix = (
+                    f" + {fnum(offset)}" if offset not in (None, 0, 0.0) else ""
+                )
                 formula = (
                     f"Point {point.get('index')}: standard "
                     f"{fmt(point.get('std_mean_raw'), raw_std_dec)} {std_unit} "
                     f"+ correction {fmt(point.get('std_correction_raw'), raw_std_dec)} "
                     f"= {fmt(point.get('std_corrected_raw'), raw_std_dec)} "
-                    f"{std_unit}; x {fnum(factor)} = "
+                    f"{std_unit}; x {fnum(factor)}{offset_suffix} = "
                     f"{fmt(point.get('std_corrected'), ctx['raw_std_dec'])} {unit}. "
                     f"UUT {fmt(point.get('uut_mean'), uut_dec)} - "
                     f"{fmt(point.get('std_corrected'), ctx['raw_std_dec'])} = "
@@ -1033,7 +1052,7 @@ def build_calc_multi(data, result):
                     point.get("index", "-"),
                     f"{idx}. {comp.get('name', '-')}",
                     comp.get("type", "-"),
-                    comp.get("distribution", "-"),
+                    comp.get("domain", "-"),
                     fnum(comp.get("ui")),
                     comp_unit,
                     fnum(comp.get("c_template")),
