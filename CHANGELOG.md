@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4 (2026-12-28)
+
+- Normalize lowercase/mixed-case `n/a` input to canonical `N/A` for text
+  fields (barometer, gravitation, etc.) and environment missing markers, so
+  reports show a consistent `N/A`.
+
 ## 0.9.3 (2026-12-28)
 
 - Per-user report date format in `user/preferences.json`

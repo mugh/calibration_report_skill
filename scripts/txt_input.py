@@ -278,10 +278,12 @@ def _parse_value(canonical, spec, raw, line, local_maps, registry, source=None):
     text = str(raw).strip()
     if not text:
         raise TxtInputError(line, f"key {canonical!r} has an empty value", source)
-    if spec.get("allow_missing") and text in MISSING_MARKERS:
-        return text
+    if spec.get("allow_missing") and text.upper() in MISSING_MARKERS:
+        return "N/A" if text.upper() == "N/A" else "-"
     kind = spec["kind"]
     if kind == "text":
+        if text.lower() == "n/a":
+            return "N/A"
         return text
     if kind == "number":
         return _number(text, canonical, line, source)

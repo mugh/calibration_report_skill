@@ -337,8 +337,16 @@ class ExplicitValue(str):
     """Input text explicitly set to '-' or 'N/A', not a generated fallback."""
 
 
+def normalize_missing_marker(value):
+    """Normalize case variants of N/A to the canonical uppercase marker."""
+    if isinstance(value, str) and value.strip().lower() == "n/a":
+        return "N/A"
+    return value
+
+
 def explicit_text(value):
     """Mark explicit '-' / 'N/A' input so preflight can tell it from a default."""
+    value = normalize_missing_marker(value)
     if isinstance(value, str) and value.strip() in MISSING_MARKERS:
         return ExplicitValue(value)
     return value
@@ -346,6 +354,7 @@ def explicit_text(value):
 
 def mark_explicit(raw, rendered):
     """Mark a derived value when its raw input was an explicit missing marker."""
+    raw = normalize_missing_marker(raw)
     if isinstance(raw, str) and raw.strip() in MISSING_MARKERS:
         return ExplicitValue(str(rendered))
     return rendered
@@ -366,7 +375,10 @@ def env_explicit_missing(data):
         raw = env.get(key)
         if isinstance(raw, dict):
             readings = raw.get("readings")
-            if isinstance(readings, str) and readings.strip() in MISSING_MARKERS:
+            if (
+                isinstance(readings, str)
+                and readings.strip().upper() in MISSING_MARKERS
+            ):
                 missing.add(key)
     return missing
 

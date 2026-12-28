@@ -479,6 +479,46 @@ class EnvironmentMissingTests(unittest.TestCase):
         tokens = {item["token"] for item in absent_report["missing"]}
         self.assertIn("ENV_TEMPERATURE", tokens)
 
+    def test_lowercase_na_is_normalized(self):
+        registry = txt_input.terms.load_registry()
+        local_maps = {
+            "keys": {}, "table": {}, "values": {}, "component": {},
+            "profiles": {}, "profile_tables": {},
+        }
+        text_spec = registry["inputs"]["barometer"]
+        self.assertEqual(
+            txt_input._parse_value(
+                "barometer", text_spec, "n/a", 1, local_maps, registry
+            ),
+            "N/A",
+        )
+        env_spec = registry["inputs"]["env_temperature"]
+        self.assertEqual(
+            txt_input._parse_value(
+                "env_temperature", env_spec, "n/a", 1, local_maps, registry
+            ),
+            "N/A",
+        )
+        values = render.build_values(
+            {"barometer": "n/a", "gravitation": "n/a", "uut": {}},
+            {"points": [], "uut": {}},
+        )
+        self.assertIsInstance(values["BAROMETER"], render.ExplicitValue)
+        self.assertEqual(values["BAROMETER"], "N/A")
+        self.assertEqual(values["GRAVITATION"], "N/A")
+
+        data = base_data()
+        data["environment"] = {
+            "temperature": {"readings": "n/a"},
+            "humidity": {"readings": "n/a"},
+        }
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        self.assertEqual(result["environment"], {})
+        env_values = render.build_values(data, result)
+        self.assertIsInstance(env_values["ENV_TEMPERATURE"], render.ExplicitValue)
+        self.assertEqual(env_values["ENV_TEMPERATURE"], "N/A")
+
 
 class InstrumentBlockTests(unittest.TestCase):
     def _standards(self):
@@ -590,7 +630,14 @@ class InstrumentBlockTests(unittest.TestCase):
 
 class DateFormatTests(unittest.TestCase):
     def test_fmt_date_default_and_override(self):
-        self.assertEqual(render.fmt_date("2026-12-16"), "16-12-26")
+        old_path = render.USER_PREFERENCES_FILE
+        try:
+            render.USER_PREFERENCES_FILE = os.path.join(
+                os.path.dirname(old_path), "missing-preferences-for-test.json"
+            )
+            self.assertEqual(render.fmt_date("2026-12-16"), "16-12-26")
+        finally:
+            render.USER_PREFERENCES_FILE = old_path
         self.assertEqual(render.fmt_date("2026-12-16", "%d/%m/%Y"), "16/12/2026")
         self.assertEqual(render.fmt_date("2026-12-16", "%Y-%m-%d"), "2026-12-16")
         self.assertEqual(render.fmt_date("not-a-date"), "not-a-date")

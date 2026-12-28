@@ -325,7 +325,7 @@ def env_is_missing(raw):
     return (
         isinstance(raw, dict)
         and isinstance(raw.get("readings"), str)
-        and raw["readings"].strip() in MISSING_MARKERS
+        and raw["readings"].strip().upper() in MISSING_MARKERS
     )
 
 
