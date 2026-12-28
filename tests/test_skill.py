@@ -588,5 +588,32 @@ class InstrumentBlockTests(unittest.TestCase):
         self.assertIn("unknown_instrument_role", {item["code"] for item in issues})
 
 
+class DateFormatTests(unittest.TestCase):
+    def test_fmt_date_default_and_override(self):
+        self.assertEqual(render.fmt_date("2026-12-16"), "16-12-26")
+        self.assertEqual(render.fmt_date("2026-12-16", "%d/%m/%Y"), "16/12/2026")
+        self.assertEqual(render.fmt_date("2026-12-16", "%Y-%m-%d"), "2026-12-16")
+        self.assertEqual(render.fmt_date("not-a-date"), "not-a-date")
+        self.assertEqual(render.fmt_date(""), "-")
+
+    def test_fmt_date_reads_user_preferences(self):
+        import tempfile
+        old_path = render.USER_PREFERENCES_FILE
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".json", delete=False, encoding="utf-8"
+        )
+        handle.write('{"date_format": "%d/%m/%Y"}')
+        handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        try:
+            render.USER_PREFERENCES_FILE = handle.name
+            self.assertEqual(render.fmt_date("2026-12-16"), "16/12/2026")
+            self.assertEqual(render.instrument_field_values({
+                "due_date": "2027-05-07", "name": "X",
+            })["DUE_DATE"], "07/05/2027")
+        finally:
+            render.USER_PREFERENCES_FILE = old_path
+
+
 if __name__ == "__main__":
     unittest.main()

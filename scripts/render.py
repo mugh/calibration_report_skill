@@ -72,13 +72,37 @@ def fmt_u(value):
     return f"{value:.{places}f}"
 
 
-def fmt_date(text):
+DEFAULT_DATE_FORMAT = "%d-%m-%y"
+USER_PREFERENCES_FILE = os.path.join(ROOT, "user", "preferences.json")
+
+
+def user_date_format():
+    """Read optional user/date_format preference; fallback to DD-MM-YY."""
+    try:
+        with open(USER_PREFERENCES_FILE, encoding="utf-8-sig") as handle:
+            prefs = json.load(handle)
+    except (OSError, ValueError):
+        return DEFAULT_DATE_FORMAT
+    if not isinstance(prefs, dict):
+        return DEFAULT_DATE_FORMAT
+    value = prefs.get("date_format")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return DEFAULT_DATE_FORMAT
+
+
+def fmt_date(text, date_format=None):
     if not text:
         return "-"
     try:
-        return date.fromisoformat(str(text)).strftime("%d-%m-%y")
+        parsed = date.fromisoformat(str(text))
     except ValueError:
         return str(text)
+    fmt = date_format or user_date_format()
+    try:
+        return parsed.strftime(fmt)
+    except ValueError:
+        return parsed.strftime(DEFAULT_DATE_FORMAT)
 
 
 UNIT_MAP = {

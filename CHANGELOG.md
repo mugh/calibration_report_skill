@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.3 (2026-12-28)
+
+- Per-user report date format in `user/preferences.json`
+  (`{"date_format": "<strftime>"}`), applied to certificate and calculation
+  PDFs; defaults to `%d-%m-%y`. Onboarding asks for the preference.
+
 ## 0.9.2 (2026-12-28)
 
 - Repeating instrument blocks `[[INSTRUMENTS_BEGIN]]` / `[[INSTRUMENTS_END]]`

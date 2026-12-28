@@ -27,8 +27,8 @@ overfull boxes, and the lock.
 | `{{CALIBRATION_LOCATION}}` | `uut.calibration_location` (default On Site) |
 | `{{CUSTOMER}}` | `uut.customer` |
 | `{{ADDRESS}}` | `uut.address` |
-| `{{CALIBRATION_DATE}}` | `uut.calibration_date` (`DD-MM-YY`) |
-| `{{RECEIVED_DATE}}` | `uut.received_date` (`DD-MM-YY`) |
+| `{{CALIBRATION_DATE}}` | `uut.calibration_date`, formatted with user `date_format` preference (default `DD-MM-YY`) |
+| `{{RECEIVED_DATE}}` | `uut.received_date`, formatted with user `date_format` preference (default `DD-MM-YY`) |
 | `{{TECHNICIAN}}` | `uut.technician` |
 | `{{APPROVER}}` | `uut.approver` |
 | `{{QC}}` | `uut.quality_inspector` |

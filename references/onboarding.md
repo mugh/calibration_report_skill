@@ -91,6 +91,18 @@ Ask only if relevant:
 - Preferred template for common jobs (recorded in the user's own notes or
   chosen per input; no hidden default).
 - Language for conversation replies (the skill content stays English).
+- Report date format for certificates and calculation sheets. Ask the user
+  for their format and write it to `user/preferences.json`:
+
+  ```json
+  {"date_format": "%d-%m-%y"}
+  ```
+
+  The value is a Python `strftime` pattern: `%d` day, `%m` month, `%Y`
+  4-digit year, `%y` 2-digit year. Examples: `DD-MM-YY` is `"%d-%m-%y"`,
+  `DD/MM/YYYY` is `"%d/%m/%Y"`, `YYYY-MM-DD` is `"%Y-%m-%d"`. If the file or
+  key is absent, the default `"%d-%m-%y"` is used. This file is user-owned
+  configuration (not locked core) and applies to both report PDFs.
 
 ## Subsequent sessions
 
