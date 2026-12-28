@@ -120,10 +120,10 @@ See `terms/core.json` for the complete registry (types, scope, tokens). Groups:
 - Environment: `env_temperature`, `env_temperature_unit`,
   `env_temperature_resolution`, `env_temperature_cert_u`,
   `env_temperature_cert_k`; the same set for `env_humidity_*` with default unit
-  `%RH`. Set `env_temperature` or `env_humidity` to `N/A` (or `-`) when that
-  quantity was not recorded (for example on-site calibration); its report
-  tokens render as explicit `N/A` and resolution/certificate values are not
-  required for that quantity.
+  `%RH`. Set `env_temperature` or `env_humidity` to `N/A` or `-` (case
+  insensitive, so `n/a` is accepted) when that quantity was not recorded (for
+  example on-site calibration); its report tokens render as explicit `N/A` and
+  resolution/certificate values are not required for that quantity.
 - Structure: `standards`, `environment_instruments`, `components`, `cmc`,
   `conformity`, `tolerance`, `conversion`, `lab`, `options`, `points`, `uut`.
 

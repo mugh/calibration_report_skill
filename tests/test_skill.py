@@ -519,6 +519,22 @@ class EnvironmentMissingTests(unittest.TestCase):
         self.assertIsInstance(env_values["ENV_TEMPERATURE"], render.ExplicitValue)
         self.assertEqual(env_values["ENV_TEMPERATURE"], "N/A")
 
+        import tempfile
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".tex", delete=False, encoding="utf-8"
+        )
+        handle.write(
+            "\\documentclass{article}\\begin{document} "
+            "{{ENV_TEMPERATURE}} {{ENV_HUMIDITY}} "
+            "{{ENV_TEMPERATURE_RAW}} {{ENV_HUMIDITY_RAW}} "
+            "{{ENV_TEMPERATURE_UNIT}}{{ENV_HUMIDITY_UNIT}}"
+            "\\end{document}\n"
+        )
+        handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        report = preflight.check_template(data, result, handle.name)
+        self.assertTrue(report["ok"], report["missing"])
+
 
 class InstrumentBlockTests(unittest.TestCase):
     def _standards(self):
