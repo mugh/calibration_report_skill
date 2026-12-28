@@ -31,6 +31,7 @@ overfull boxes, and the lock.
 | `{{RECEIVED_DATE}}` | `uut.received_date` (`DD-MM-YY`) |
 | `{{TECHNICIAN}}` | `uut.technician` |
 | `{{APPROVER}}` | `uut.approver` |
+| `{{QC}}` | `uut.quality_inspector` |
 | `{{REFERENCE}}` | `uut.reference` |
 | `{{ADDITIONAL_REFERENCE}}` | `additional_reference` (report only) |
 | `{{PROCEDURE}}` | `lab.procedure` |

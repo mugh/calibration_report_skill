@@ -938,8 +938,10 @@ def _compute_one(data):
 
         point_tolerance = None
         point_tolerance_error = None
+        tolerance_expr = None
         if point.get("tolerance") not in (None, ""):
             override = point.get("tolerance")
+            tolerance_expr = override
             override_bases = explicit_tolerance_bases(override)
             if override_bases - {tolerance_basis}:
                 point_tolerance_error = (
@@ -954,6 +956,7 @@ def _compute_one(data):
                 except FormulaError as exc:
                     point_tolerance_error = str(exc)
         elif conformity_enabled and conformity_valid:
+            tolerance_expr = conformity_plan["tolerance"]
             try:
                 point_tolerance = eval_tolerance_value(
                     conformity_plan["tolerance"], sp, corrected_std, uut_mean
@@ -970,6 +973,10 @@ def _compute_one(data):
         if point_tolerance is not None and point_tolerance < 0:
             blockers.append(f"Point {idx} ({sp:g}): tolerance must not be negative.")
             continue
+        if point_tolerance is not None and explicit_tolerance_bases(tolerance_expr):
+            tol_ref = basis_reference(tolerance_basis, sp, corrected_std, uut_mean)
+            if tol_ref is None or abs(tol_ref) < 1e-15:
+                point_tolerance = None
 
         guard = 0.0
         if conformity_mode == "guardband" and conformity_plan["guard"] not in (None, ""):

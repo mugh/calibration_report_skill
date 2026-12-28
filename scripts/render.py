@@ -398,6 +398,7 @@ def build_values(data, result):
         ),
         "TECHNICIAN": input_text(uut, "technician", "-"),
         "APPROVER": input_text(uut, "approver", "-"),
+        "QC": input_text(uut, "quality_inspector", "-"),
         "REFERENCE": explicit_text(reference_raw) if reference_raw else "-",
         "ADDITIONAL_REFERENCE": additional_reference_text,
         "PROCEDURE": input_text(data.get("lab") or {}, "procedure", "-"),
@@ -467,13 +468,25 @@ def build_values(data, result):
         )
         values[f"R{index}_MARK"] = "*" if out_marked else ""
         values[f"R{index}_IN_SCOPE"] = "Y" if in_scope else "N"
+        uut_text = fmt(point.get("uut_mean"), uut_dec)
+        std_corrected_text = fmt(point.get("std_corrected"), std_dec)
         values[f"R{index}_STANDARD"] = fmt(point.get("std_mean"), std_dec)
-        values[f"R{index}_UUT"] = fmt(point.get("uut_mean"), uut_dec)
+        values[f"R{index}_UUT"] = uut_text
         values[f"R{index}_UUT_RAW"] = ", ".join(fmt(x, uut_dec) for x in uuts)
         values[f"R{index}_STANDARD_RAW"] = ", ".join(fmt(x, std_dec) for x in stds)
         values[f"R{index}_CORRECTION"] = fmt(point.get("std_correction"), std_dec)
-        values[f"R{index}_STANDARD_CORRECTED"] = fmt(point.get("std_corrected"), std_dec)
-        values[f"R{index}_RESULT"] = fmt(point.get("result_value"), res_dec)
+        values[f"R{index}_STANDARD_CORRECTED"] = std_corrected_text
+        try:
+            uut_display = float(uut_text)
+            std_display = float(std_corrected_text)
+            if result.get("result_mode") == "correction":
+                result_display = std_display - uut_display
+            else:
+                result_display = uut_display - std_display
+            result_text = fmt(result_display, res_dec)
+        except (TypeError, ValueError):
+            result_text = fmt(point.get("result_value"), res_dec)
+        values[f"R{index}_RESULT"] = result_text
         values[f"R{index}_ERROR_PERCENT"] = fmt(point.get("error_percent"), 2)
         values[f"R{index}_UNCERTAINTY"] = fmt_u(point.get("U_report_2sf"))
         values[f"R{index}_TOLERANCE"] = fmt(point.get("tolerance"), res_dec)

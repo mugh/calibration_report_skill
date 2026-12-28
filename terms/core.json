@@ -180,6 +180,17 @@
       ],
       "description": "Approved by."
     },
+    "quality_inspector": {
+      "kind": "text",
+      "target": "uut.quality_inspector",
+      "scopes": [
+        "report"
+      ],
+      "tokens": [
+        "QC"
+      ],
+      "description": "Reviewed and approved by quality inspector."
+    },
     "uut": {
       "kind": "json_dict",
       "target": "uut",
@@ -720,6 +731,7 @@
       "RECEIVED_DATE": "uut.received_date",
       "TECHNICIAN": "uut.technician",
       "APPROVER": "uut.approver",
+      "QC": "uut.quality_inspector",
       "REFERENCE": "uut.reference",
       "ADDITIONAL_REFERENCE": "additional_reference",
       "PROCEDURE": "lab.procedure",
