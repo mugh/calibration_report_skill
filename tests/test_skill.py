@@ -17,6 +17,7 @@ import compute  # noqa: E402
 import engine  # noqa: E402
 import preflight  # noqa: E402
 import render  # noqa: E402
+import template_registry  # noqa: E402
 import txt_input  # noqa: E402
 
 
@@ -477,6 +478,114 @@ class EnvironmentMissingTests(unittest.TestCase):
         self.assertFalse(absent_report["ok"])
         tokens = {item["token"] for item in absent_report["missing"]}
         self.assertIn("ENV_TEMPERATURE", tokens)
+
+
+class InstrumentBlockTests(unittest.TestCase):
+    def _standards(self):
+        return [
+            {
+                "asset_id": "STD1", "name": "Calibrator", "role": "standard",
+                "certificate_number": "CERT-1", "due_date": "2027-01-01",
+                "traceability": "KAN",
+            },
+            {
+                "asset_id": "ENV1", "name": "Thermohygro", "role": "environment",
+                "certificate_number": "CERT-2", "due_date": "2027-05-07",
+                "traceability": "KAN",
+            },
+        ]
+
+    def test_expand_instrument_blocks_and_roles(self):
+        block = (
+            "[[INSTRUMENTS_BEGIN]]\n"
+            "{{INST_ROLE}}|{{INST_NAME}}|{{INST_ASSET_ID}}|"
+            "{{INST_CERTIFICATE}}|{{INST_DUE_DATE}}|{{INST_TRACEABILITY}}\n"
+            "[[INSTRUMENTS_END]]"
+        )
+        expanded = render.expand_instruments_tex(block, self._standards())
+        self.assertIn("{{INST1_NAME}}", expanded)
+        self.assertIn("{{INST2_NAME}}", expanded)
+        self.assertIn("{{INST1_CERTIFICATE}}", expanded)
+
+        only_std = render.expand_instruments_tex(
+            "[[INSTRUMENTS_BEGIN:standard]]\n{{INST_NAME}}\n"
+            "[[INSTRUMENTS_END]]",
+            self._standards(),
+        )
+        self.assertIn("{{INST1_NAME}}", only_std)
+        self.assertNotIn("{{INST2_NAME}}", only_std)
+
+        only_env = render.expand_instruments_tex(
+            "[[INSTRUMENTS_BEGIN:environment]]\n{{INST_NAME}}\n"
+            "[[INSTRUMENTS_END]]",
+            self._standards(),
+        )
+        self.assertIn("{{INST2_NAME}}", only_env)
+        self.assertNotIn("{{INST1_NAME}}", only_env)
+
+        empty = render.expand_instruments_tex(block, [self._standards()[0]])
+        self.assertIn("{{INST1_NAME}}", empty)
+        self.assertNotIn("{{INST2_NAME}}", empty)
+
+    def test_values_and_preflight_for_instrument_block(self):
+        data = base_data()
+        std = copy.deepcopy(base_data()["standards"][0])
+        std.update({
+            "asset_id": "STD1", "name": "Calibrator",
+            "certificate_number": "CERT-1", "traceability": "KAN",
+        })
+        data["standards"] = [std, {
+            "asset_id": "ENV1", "name": "Thermohygro",
+            "role": "environment", "due_date": "2027-05-07",
+            "certificate_number": "CERT-2", "traceability": "KAN",
+        }]
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        values = render.build_values(data, result)
+        self.assertEqual(values["INST1_NAME"], "Calibrator")
+        self.assertEqual(values["INST2_ROLE"], "environment")
+        self.assertEqual(values["INST2_CERTIFICATE"], "CERT-2")
+
+        import tempfile
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".tex", delete=False, encoding="utf-8"
+        )
+        handle.write(
+            "\\documentclass{article}\\begin{document}\n"
+            "\\begin{tabular}{ll}\n"
+            "[[INSTRUMENTS_BEGIN]]\n"
+            "{{INST_NAME}} & {{INST_ASSET_ID}} & {{INST_CERTIFICATE}} \\\\\n"
+            "[[INSTRUMENTS_END]]\n"
+            "\\end{tabular}\n"
+            "\\end{document}\n"
+        )
+        handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        report = preflight.check_template(data, result, handle.name)
+        self.assertTrue(report["ok"], report["missing"])
+
+    def test_template_registry_validates_instrument_markers(self):
+        spec = template_registry.profile_spec("general")
+        valid = (
+            "\\documentclass{article}\\begin{document}\n"
+            "[[INSTRUMENTS_BEGIN:standard]]{{INST_NAME}}{{INST_DUE_DATE}}"
+            "[[INSTRUMENTS_END]]\n\\end{document}\n"
+        )
+        _, markers, issues = template_registry.inspect_template_source(valid, spec)
+        self.assertEqual(issues, [])
+        self.assertEqual(markers["instrument_blocks"], 1)
+
+        outside = "\\documentclass{article}\\begin{document}\n{{INST_NAME}}\n\\end{document}\n"
+        _, _, issues = template_registry.inspect_template_source(outside, spec)
+        self.assertIn("instrument_token_outside_block", {item["code"] for item in issues})
+
+        bad_role = (
+            "\\documentclass{article}\\begin{document}\n"
+            "[[INSTRUMENTS_BEGIN:other]]{{INST_NAME}}[[INSTRUMENTS_END]]\n"
+            "\\end{document}\n"
+        )
+        _, _, issues = template_registry.inspect_template_source(bad_role, spec)
+        self.assertIn("unknown_instrument_role", {item["code"] for item in issues})
 
 
 if __name__ == "__main__":

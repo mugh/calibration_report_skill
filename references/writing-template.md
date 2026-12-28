@@ -48,7 +48,12 @@ and do not fill fields the user did not design.
    Use `{{ISO17025_LOGO}}` for the accreditation logo. Markers:
    - `[[SECTION_BEGIN]]`/`[[SECTION_END]]` to repeat a block per section;
    - `[[ROWS_BEGIN]]`/`[[ROWS_END]]` (or `[[ROWS_BEGIN:<GROUP_>]]`) to repeat a
-     table row per point/profile row group.
+     table row per point/profile row group;
+   - `[[INSTRUMENTS_BEGIN]]`/`[[INSTRUMENTS_END]]` (or
+     `[[INSTRUMENTS_BEGIN:standard]]` / `[[INSTRUMENTS_BEGIN:environment]]`) to
+     repeat a block per instrument using `{{INST_NAME}}`, `{{INST_ASSET_ID}}`,
+     `{{INST_CERTIFICATE}}`, `{{INST_DUE_DATE}}`, `{{INST_TRACEABILITY}}`,
+     `{{INST_ROLE}}`.
 
 ## 3. Check, preview, stop for review
 

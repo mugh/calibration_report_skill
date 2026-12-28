@@ -44,6 +44,11 @@ ROWS_BLOCK_RE = re.compile(
     r"\[\[ROWS_BEGIN(?::([A-Za-z0-9_]+))?\]\](.*?)\[\[ROWS_END\]\]",
     re.S,
 )
+INSTRUMENTS_BLOCK_RE = re.compile(
+    r"\[\[INSTRUMENTS_BEGIN(?::([A-Za-z0-9_]+))?\]\]"
+    r"(.*?)\[\[INSTRUMENTS_END\]\]",
+    re.S,
+)
 
 # ---------------------------------------------------------------- format
 
@@ -177,6 +182,55 @@ def instrument_text(standards, roles=None):
         )
     return "\n".join(parts) if parts else "N/A"
 
+
+def merge_standards(data):
+    """All standards/environment instruments for a single or multi-section data dict."""
+    data = data or {}
+    sources = [data.get("standards") or []]
+    for section in data.get("sections") or []:
+        if isinstance(section, dict):
+            sources.append(section.get("standards") or [])
+    merged = []
+    seen = set()
+    for standards in sources:
+        for std in standards:
+            if not isinstance(std, dict):
+                continue
+            key = str(std.get("asset_id"))
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(std)
+    return merged
+
+
+def instrument_field_values(std):
+    """Single instrument values used by INSTRUMENTS_BEGIN row blocks."""
+    return {
+        "NAME": str(std.get("name") or "-"),
+        "ASSET_ID": str(std.get("asset_id") or "-"),
+        "CERTIFICATE": str(std.get("certificate_number") or "-"),
+        "DUE_DATE": fmt_date(std.get("due_date")),
+        "TRACEABILITY": str(std.get("traceability") or "-"),
+        "ROLE": str(std.get("role") or "standard"),
+    }
+
+
+def apply_instrument_values(values, standards):
+    """Populate INST<n>_<FIELD> values from the standards list."""
+    for key in [
+        name for name in list(values)
+        if re.fullmatch(r"INST\d+_[A-Z0-9_]+", name)
+    ]:
+        del values[key]
+    for index, std in enumerate(standards or [], start=1):
+        if not isinstance(std, dict):
+            continue
+        for field, value in instrument_field_values(std).items():
+            values[f"INST{index}_{field}"] = value
+    return values
+
+
 def strip_latex_comments(text):
     """Drop unescaped ``%`` comments (including the newline they consume)."""
     out = []
@@ -208,7 +262,9 @@ RAW_TOKEN_RE = re.compile(r"\{\{([^{}\n]+?)\}\}")
 BRACKET_MARKER_RE = re.compile(r"\[\[([^\[\]\n]*)\]\]")
 WRAPPED_MARKER_RE = re.compile(
     r"\{\\[A-Za-z]+\s*(\[\[(?:SECTION_BEGIN|SECTION_END|"
-    r"ROWS_BEGIN(?::[A-Za-z0-9_]+)?|ROWS_END)\]\])\s*\}\s*(?:\\\\)?"
+    r"ROWS_BEGIN(?::[A-Za-z0-9_]+)?|ROWS_END|"
+    r"INSTRUMENTS_BEGIN(?::[A-Za-z0-9_]+)?|INSTRUMENTS_END)\]\])\s*\}"
+    r"\s*(?:\\\\)?"
 )
 
 
@@ -530,6 +586,7 @@ def build_values(data, result):
             values[f"R{index}_RAW_{slot + 1}"] = (
                 fmt(raw_values[slot], raw_dec) if slot < len(raw_values) else "-"
             )
+    apply_instrument_values(values, merge_standards(data))
     return values
 
 
@@ -655,6 +712,67 @@ def expand_sections_tex(text, count):
     if SECTION_BEGIN in expanded or SECTION_END in expanded:
         raise SystemExit("Section markers are incomplete or out of order.")
     return expanded, True
+
+
+def expand_instruments_tex(text, standards):
+    """Repeat ``[[INSTRUMENTS_BEGIN]]`` blocks per instrument."""
+    if "[[INSTRUMENTS_BEGIN" not in text and "[[INSTRUMENTS_END]]" not in text:
+        return text
+    if (
+        text.count("[[INSTRUMENTS_BEGIN")
+        != len(list(INSTRUMENTS_BLOCK_RE.finditer(text)))
+    ):
+        raise SystemExit("Instrument markers are incomplete or out of order.")
+    standards = list(standards or [])
+
+    def replace(match):
+        role = (match.group(1) or "").strip().lower()
+        block = match.group(2)
+        if block.startswith("\n"):
+            block = block[1:]
+        if block.endswith("\n"):
+            block = block[:-1]
+        if role in ("", "all"):
+            selected = list(enumerate(standards, start=1))
+        elif role == "standard":
+            selected = [
+                (index, std)
+                for index, std in enumerate(standards, start=1)
+                if (std.get("role") or "standard") == "standard"
+            ]
+        elif role == "environment":
+            selected = [
+                (index, std)
+                for index, std in enumerate(standards, start=1)
+                if (std.get("role") or "standard") == "environment"
+            ]
+        else:
+            raise SystemExit(
+                f"Instrument block role {role!r} is invalid; use standard or "
+                "environment."
+            )
+        if not re.search(r"\{\{INST_[A-Z0-9_]+\}\}", block):
+            raise SystemExit(
+                "Instrument block [[INSTRUMENTS_BEGIN...]] must contain an "
+                "{{INST_...}} placeholder."
+            )
+        pieces = []
+        for index, _std in selected:
+            pieces.append(
+                re.sub(
+                    r"\{\{INST_([A-Z0-9_]+)\}\}",
+                    lambda token, number=index: (
+                        "{{INST" + str(number) + "_" + token.group(1) + "}}"
+                    ),
+                    block,
+                )
+            )
+        return "\n".join(pieces)
+
+    expanded = INSTRUMENTS_BLOCK_RE.sub(replace, text)
+    if "[[INSTRUMENTS_BEGIN" in expanded or "[[INSTRUMENTS_END]]" in expanded:
+        raise SystemExit("Instrument markers are incomplete or out of order.")
+    return expanded
 
 
 def expand_rows_tex(text, limits, group_limits):
@@ -1091,6 +1209,7 @@ def render_document(template_path, values, limits, group_limits, section_count,
         )
     source = load_template(template_path)
     text, expanded = expand_sections_tex(source, section_count)
+    text = expand_instruments_tex(text, merge_standards(data))
     text, logo_info, logo_latex, extra_assets = prepare_logo(
         text, template_path, result, data
     )
@@ -1236,22 +1355,11 @@ def render_multi(args, data, result, common, sections, pdf_path):
         values.update(build_section_values(
             section_view(common, section), section_result, index
         ))
-    all_standards = []
-    seen_standards = set()
-    sources = [common.get("standards", []) or []]
-    sources.extend(
-        section_view(common, section).get("standards", []) or []
-        for section in sections
-    )
-    for standards in sources:
-        for std in standards:
-            key = str(std.get("asset_id"))
-            if key not in seen_standards:
-                seen_standards.add(key)
-                all_standards.append(std)
+    all_standards = merge_standards(data)
     values["INSTRUMENTS"] = instrument_text(all_standards)
     values["INSTRUMENTS_CORRECTION"] = instrument_text(all_standards, roles=("standard",))
     values["INSTRUMENTS_ENVIRONMENT"] = instrument_text(all_standards, roles=("environment",))
+    apply_instrument_values(values, all_standards)
     resolutions = {
         (section_result.get("uut") or {}).get("resolution")
         for section_result in section_results

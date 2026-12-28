@@ -40,6 +40,7 @@ _CORE_TERMS = terms.core_tokens()
 CORE_SCALARS = _CORE_TERMS["scalars"]
 CORE_ROW_SUFFIXES = _CORE_TERMS["row_fields"]
 SECTION_EXTRA = _CORE_TERMS["section_fields"]
+CORE_INSTRUMENT_FIELDS = _CORE_TERMS["instrument_fields"]
 RAW_SLOT_GROUPS = _CORE_TERMS["raw_slot_groups"]
 RAW_ROW_RE = re.compile(
     r"^(?:"
@@ -125,6 +126,19 @@ def token_kind(token, spec):
             return "scalar", ""
         if allow_section_extra and base in SECTION_EXTRA:
             return "section_extra", ""
+        if base.startswith("INST_"):
+            field = base[len("INST_"):]
+            if field in CORE_INSTRUMENT_FIELDS:
+                return "instrument_field", ""
+            return None, f"unknown instrument field {field!r}"
+        inst_match = re.fullmatch(r"INST(\d+)_([A-Z0-9_]+)", base)
+        if inst_match:
+            if int(inst_match.group(1)) < 1:
+                return None, "instrument index must be >= 1"
+            field = inst_match.group(2)
+            if field in CORE_INSTRUMENT_FIELDS:
+                return "instrument_row", ""
+            return None, f"unknown instrument field {field!r}"
         match = re.fullmatch(r"R(\d+)_([A-Z0-9_]+)", base)
         if match:
             number = int(match.group(1))
@@ -173,6 +187,10 @@ def known_token_names(spec):
     for prefix, fields in spec["row_groups"].items():
         sample = fields[0] if fields else "FIELD"
         names.add(f"{prefix}1_{sample}")
+    if CORE_INSTRUMENT_FIELDS:
+        sample = sorted(CORE_INSTRUMENT_FIELDS)[0]
+        names.add("INST_" + sample)
+        names.add("INST1_" + sample)
     return sorted(names)
 
 
@@ -594,12 +612,30 @@ def inspect_template_source(source, spec):
             "severity": "error", "code": "malformed_marker",
             "message": "Unbalanced or malformed [[...]] marker syntax.",
         })
-    allowed_simple = {"SECTION_BEGIN", "SECTION_END", "ROWS_BEGIN", "ROWS_END"}
+    allowed_simple = {
+        "SECTION_BEGIN", "SECTION_END", "ROWS_BEGIN", "ROWS_END",
+        "INSTRUMENTS_BEGIN", "INSTRUMENTS_END",
+    }
     stack = []
     row_groups = []
     for marker in markers:
         if marker in allowed_simple:
             name = marker
+        elif marker.startswith("INSTRUMENTS_BEGIN:"):
+            role = marker.split(":", 1)[1].strip().lower()
+            if role in ("standard", "environment"):
+                name = "INSTRUMENTS_BEGIN"
+            else:
+                issues.append({
+                    "severity": "error",
+                    "code": "unknown_instrument_role",
+                    "marker": marker,
+                    "message": (
+                        f"{marker} role {role!r} is not supported; use "
+                        "standard or environment."
+                    ),
+                })
+                continue
         elif marker.startswith("ROWS_BEGIN:"):
             group = marker.split(":", 1)[1]
             if group == "R":
@@ -658,8 +694,31 @@ def inspect_template_source(source, spec):
                 })
             else:
                 stack.pop()
+        elif name == "INSTRUMENTS_BEGIN":
+            if "instruments" in stack:
+                issues.append({
+                    "severity": "error", "code": "nested_instrument_block",
+                    "message": "[[INSTRUMENTS_BEGIN]] cannot be nested.",
+                })
+            stack.append("instruments")
+        elif name == "INSTRUMENTS_END":
+            if not stack or stack[-1] != "instruments":
+                issues.append({
+                    "severity": "error", "code": "unbalanced_instrument_markers",
+                    "message": (
+                        "[[INSTRUMENTS_END]] has no matching "
+                        "[[INSTRUMENTS_BEGIN]]."
+                    ),
+                })
+            else:
+                stack.pop()
     if stack:
-        code = "unbalanced_section_markers" if "section" in stack else "unbalanced_row_markers"
+        if "instruments" in stack:
+            code = "unbalanced_instrument_markers"
+        elif "section" in stack:
+            code = "unbalanced_section_markers"
+        else:
+            code = "unbalanced_row_markers"
         issues.append({
             "severity": "error", "code": code,
             "message": "Unclosed template block marker(s); every BEGIN needs an END.",
@@ -726,6 +785,61 @@ def inspect_template_source(source, spec):
                 ),
             })
 
+    instrument_blocks = list(render_mod.INSTRUMENTS_BLOCK_RE.finditer(source))
+    instrument_begin_count = source.count("[[INSTRUMENTS_BEGIN")
+    if (
+        instrument_begin_count != source.count("[[INSTRUMENTS_END]]")
+        or len(instrument_blocks) != instrument_begin_count
+    ):
+        if not any(item["code"] == "unbalanced_instrument_markers" for item in issues):
+            issues.append({
+                "severity": "error", "code": "unbalanced_instrument_markers",
+                "message": (
+                    "Incomplete or out-of-order "
+                    "[[INSTRUMENTS_BEGIN...]]/[[INSTRUMENTS_END]] blocks."
+                ),
+            })
+    inside_instrument_tokens = set()
+    for block in instrument_blocks:
+        block_tokens = TOKEN_RE.findall(block.group(2))
+        bare_tokens = [
+            token for token in block_tokens
+            if re.fullmatch(r"INST_[A-Z0-9_]+", token)
+        ]
+        if not bare_tokens:
+            issues.append({
+                "severity": "error", "code": "instrument_block_missing_token",
+                "message": (
+                    "Instrument block [[INSTRUMENTS_BEGIN...]] needs an "
+                    "{{INST_...}} placeholder."
+                ),
+            })
+        inside_instrument_tokens.update(bare_tokens)
+        for token in block_tokens:
+            if re.fullmatch(r"INST\d+_[A-Z0-9_]+", token):
+                issues.append({
+                    "severity": "error", "code": "instrument_block_indexed_token",
+                    "token": token,
+                    "message": (
+                        "Tokens inside [[INSTRUMENTS_BEGIN]] blocks must use "
+                        f"the bare form, for example {{{{INST_NAME}}}}; got "
+                        f"{token}."
+                    ),
+                })
+    for token in tokens:
+        if (
+            re.fullmatch(r"INST_[A-Z0-9_]+", token)
+            and token not in inside_instrument_tokens
+        ):
+            issues.append({
+                "severity": "error", "code": "instrument_token_outside_block",
+                "token": token,
+                "message": (
+                    f"token {{{{{token}}}}} must be inside an "
+                    "[[INSTRUMENTS_BEGIN]]/[[INSTRUMENTS_END]] block."
+                ),
+            })
+
     uses_section_tokens = any(re.match(r"S\d+_", token) for token in tokens)
     needs_multi = bool(section_blocks) or any(
         re.match(r"S(?:[2-9]|[1-9]\d+)_", token) for token in tokens
@@ -738,6 +852,9 @@ def inspect_template_source(source, spec):
         "row_end": source.count("[[ROWS_END]]"),
         "row_blocks": row_blocks_count(row_blocks),
         "row_groups": sorted(set(row_groups)),
+        "instrument_begin": instrument_begin_count,
+        "instrument_end": source.count("[[INSTRUMENTS_END]]"),
+        "instrument_blocks": len(instrument_blocks),
         "uses_section_tokens": uses_section_tokens,
         "needs_multi_section": needs_multi,
     }
@@ -947,7 +1064,10 @@ def check_template_file(template_path, profile=None, variant=None,
                 "unbalanced_section_markers", "unbalanced_row_markers",
                 "nested_section_block", "nested_row_block",
                 "section_block_token_prefix", "row_block_missing_first",
-                "unknown_row_group",
+                "unknown_row_group", "unbalanced_instrument_markers",
+                "nested_instrument_block", "instrument_block_missing_token",
+                "instrument_block_indexed_token", "instrument_token_outside_block",
+                "unknown_instrument_role",
             )
             for item in issues
         )

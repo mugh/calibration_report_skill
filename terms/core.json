@@ -795,6 +795,14 @@
       "UUT": 10,
       "RAW": 10
     },
+    "instrument_fields": {
+      "NAME": "instrument name",
+      "ASSET_ID": "instrument asset id",
+      "CERTIFICATE": "certificate number",
+      "DUE_DATE": "certificate due date",
+      "TRACEABILITY": "traceability",
+      "ROLE": "standard or environment"
+    },
     "section_fields": {
       "ID": "section id",
       "LABEL": "section label",

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2 (2026-12-28)
+
+- Repeating instrument blocks `[[INSTRUMENTS_BEGIN]]` / `[[INSTRUMENTS_END]]`
+  (role variants `:standard`, `:environment`) with per-instrument tokens
+  `{{INST_NAME}}`, `{{INST_ASSET_ID}}`, `{{INST_CERTIFICATE}}`,
+  `{{INST_DUE_DATE}}`, `{{INST_TRACEABILITY}}`, `{{INST_ROLE}}`. Indexed
+  `{{INST<n>_<FIELD>}}` tokens support fixed layouts. Existing
+  `{{INSTRUMENTS*}}` text-list tokens remain unchanged.
+
 ## 0.9.1 (2026-12-28)
 
 - Environment temperature and humidity accept an explicit `N/A` (or `-`)

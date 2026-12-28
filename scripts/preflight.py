@@ -94,19 +94,7 @@ def build_values_for_template(data, result, section=None, tokens=()):
                     section_view(common, sec), sec_result, index
                 )
             )
-        all_standards = []
-        seen = set()
-        sources = [common.get("standards", []) or []]
-        sources.extend(
-            section_view(common, sec).get("standards", []) or []
-            for sec in sections
-        )
-        for standards in sources:
-            for std in standards:
-                key = str(std.get("asset_id"))
-                if key not in seen:
-                    seen.add(key)
-                    all_standards.append(std)
+        all_standards = render.merge_standards(data)
         values["INSTRUMENTS"] = render.instrument_text(all_standards)
         values["INSTRUMENTS_CORRECTION"] = render.instrument_text(
             all_standards, roles=("standard",)
@@ -114,6 +102,7 @@ def build_values_for_template(data, result, section=None, tokens=()):
         values["INSTRUMENTS_ENVIRONMENT"] = render.instrument_text(
             all_standards, roles=("environment",)
         )
+        render.apply_instrument_values(values, all_standards)
         resolutions = {
             (item.get("uut") or {}).get("resolution") for item in section_results
         }
@@ -163,6 +152,8 @@ def hint_for(token):
         return "Provide environment.temperature readings in input JSON."
     if base.startswith("ENV_HUMIDITY"):
         return "Provide environment.humidity readings in input JSON."
+    if re.match(r"INST\d+_[A-Z0-9_]+$", base):
+        return "Provide the matching field in the standards list in input JSON."
     match = re.fullmatch(r"R(\d+)_([A-Z0-9_]+)", base)
     if match:
         suffix = match.group(2)
@@ -377,8 +368,17 @@ def blocker_txt_hints(blockers, txt):
 def check_template(data, result, template, section=None):
     template = os.path.abspath(template)
     source = render.load_template(template)
-    section_count = 1 if section else len(normalize_sections(data)[1])
+    common, sections = normalize_sections(data)
+    if section:
+        _, sec = render.find_section(sections, section)
+        instrument_data = render.section_view(common, sec)
+    else:
+        instrument_data = data
+    section_count = 1 if section else len(sections)
     expanded_source, _ = render.expand_sections_tex(source, section_count)
+    expanded_source = render.expand_instruments_tex(
+        expanded_source, render.merge_standards(instrument_data)
+    )
     tokens = sorted(set(render.TOKEN_RE.findall(expanded_source)))
     values, limits, group_limits, multiple = build_values_for_template(
         data, result, section, tokens

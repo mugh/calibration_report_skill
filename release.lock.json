@@ -1,21 +1,21 @@
 {
   "name": "calibration-report-skill",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "approved_by": "Mughni Yumashar",
   "approved_at": "2026-12-28",
-  "note": "Environment temperature/humidity accept explicit N/A",
+  "note": "Instrument row block placeholders",
   "files": {
-    "VERSION": "179a5390966e85c2071a87c1b31de13df67460665196f6529f8c4986842f81e5",
-    "terms/core.json": "50855cc8f23711524bab0b5fc67b214f7a2f0c5fa359adc2e7b3c7f43bcfa259",
-    "scripts/terms.py": "1cb3c2925d07d3d2d559b3f095b796487ce04feb7515795ca4aaa8f04f35a480",
+    "VERSION": "f34248c2449a022d41c918d1e995ad85859a1e9f0e6f89d0af23ae4a55519f71",
+    "terms/core.json": "f88bd58fbcea57653605154a56955120b7c92beb0c53a5caac65ed4c6e6c62b3",
+    "scripts/terms.py": "d6441aec856eb03a094fa8e935c5fcb484b051738feee976f1c8a2d154ab5810",
     "scripts/engine.py": "f52d66dfe2b395f5fe7a37f3a764eae4a48e901c915aef8d9d10a05e0cb01fba",
     "scripts/compute.py": "b688823342643235733a0f1e751a3a8f106f84be73f66ce25feb8cf60ad60692",
-    "scripts/render.py": "c9ea8ab2c9e2bf30c450ce883b22650d65a15865ea2f134333a2663c6bb34f8b",
+    "scripts/render.py": "d7444cd9939057372b1cdaea1b76a04ada8b867ef473e973ca3789fd05afd4e1",
     "scripts/calc.py": "8d778fbefd7201baad8e172336f2d5505e05fb4ab25b3b05df72e0f814c44fa9",
-    "scripts/preflight.py": "ecb6663eba67760dea64c5479b7d168ad69fb1fc55e60927ecd0c0ed3c00e218",
+    "scripts/preflight.py": "038b98aa78b8f09365848eb63e55cb136fb6fb30c3eb71e1bedd2b079b3d9918",
     "scripts/txt_input.py": "16b528fb5ab8ba39c0ebbeafda7404b79e5e381c7d0063c0073e197bf044bf93",
     "scripts/run.py": "f64525eaa6c2dcde6d6b5336804def2ae45088eca57066db8c3b3d90ca39d4fe",
     "scripts/template.py": "627979bc986d93732ba6c7ebcbcb4389825063c85147f7df016bd8b0f1eefdce",
-    "scripts/template_registry.py": "36d82df5ec49a3b20e985a798f5a20ba950510696e2cbb0c9f4dd1515e99eeef"
+    "scripts/template_registry.py": "65736c5d4e74070ae2f7181a12587426c99810d1f92f1df53fde3dd2e3cd5fa7"
   }
 }

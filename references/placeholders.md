@@ -47,6 +47,7 @@ overfull boxes, and the lock.
 | `{{INSTRUMENTS}}` | all standards and environment instruments |
 | `{{INSTRUMENTS_CORRECTION}}` | correction standards only |
 | `{{INSTRUMENTS_ENVIRONMENT}}` | environment instruments only |
+| `[[INSTRUMENTS_BEGIN]]` ... `[[INSTRUMENTS_END]]` | repeating row per instrument; see Instrument rows below |
 | `{{STANDARD_LIST}}` | comma-joined correction standard `asset_id` |
 | `{{STANDARD_CERTIFICATE_NUMBERS}}` | comma-joined standard certificate numbers |
 | `{{TOLERANCE}}` | acceptable tolerance text (empty when conformity off) |
@@ -97,6 +98,35 @@ selected and the renderer warns. Use explicit tokens to show both sides.
 `ERROR_PERCENT` is always positive: `|deviation| / basis * 100`. Its basis is
 the single percent basis of the tolerance rule (`standard`, `setpoint`, or
 `uut`); default `standard` when the tolerance is absolute or conformity is off.
+
+## Instrument rows
+
+Wrap repeated instrument rows in an instrument block:
+
+```latex
+[[INSTRUMENTS_BEGIN]]
+{{INST_NAME}} & {{INST_ASSET_ID}} & {{INST_CERTIFICATE}} & {{INST_DUE_DATE}} & {{INST_TRACEABILITY}} \\
+[[INSTRUMENTS_END]]
+```
+
+The renderer repeats the block once per instrument and fills these bare tokens:
+
+| Token | Value |
+|---|---|
+| `{{INST_NAME}}` | instrument name |
+| `{{INST_ASSET_ID}}` | asset id |
+| `{{INST_CERTIFICATE}}` | certificate number |
+| `{{INST_DUE_DATE}}` | certificate due date |
+| `{{INST_TRACEABILITY}}` | traceability |
+| `{{INST_ROLE}}` | `standard` or `environment` |
+
+Role-filtered variants: `[[INSTRUMENTS_BEGIN:standard]]` repeats correction
+standards only; `[[INSTRUMENTS_BEGIN:environment]]` repeats environment
+instruments only; bare `[[INSTRUMENTS_BEGIN]]` repeats all. A block with no
+matching instrument renders nothing. The older `{{INSTRUMENTS}}`,
+`{{INSTRUMENTS_CORRECTION}}`, and `{{INSTRUMENTS_ENVIRONMENT}}` text-list tokens
+still work unchanged. Indexed `{{INST<n>_<FIELD>}}` tokens also work outside a
+block for fixed layouts.
 
 ## Sections
 

@@ -72,7 +72,10 @@ python scripts/template.py sync <id> --approver "<human>"
 
 A template must be a complete `.tex`. Tokens are validated against core +
 profile registry; markers `[[SECTION_BEGIN]]/[[SECTION_END]]`,
-`[[ROWS_BEGIN]]/[[ROWS_END]]`, `[[ROWS_BEGIN:<GROUP_>]]` are supported.
+`[[ROWS_BEGIN]]/[[ROWS_END]]`, `[[ROWS_BEGIN:<GROUP_>]]`,
+`[[INSTRUMENTS_BEGIN]]/[[INSTRUMENTS_END]]` (or role variants
+`[[INSTRUMENTS_BEGIN:standard]]`, `[[INSTRUMENTS_BEGIN:environment]]`) are
+supported.
 `preview` is marked PREVIEW/DRAFT and is never delivered as a certificate. A
 lock records token list, hash, checker version, approver, and date.
 

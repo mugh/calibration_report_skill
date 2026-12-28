@@ -46,6 +46,7 @@ def core_tokens(registry=None):
         "scalars": set(tokens["scalars"]),
         "row_fields": set(tokens["row_fields"]),
         "raw_slot_groups": dict(tokens["raw_slot_groups"]),
+        "instrument_fields": set(tokens.get("instrument_fields") or {}),
         "section_fields": set(tokens["section_fields"]),
     }
 
