@@ -15,6 +15,9 @@ os.environ.setdefault("KALIBRASI_PROFILE_DEV", "1")
 
 import compute  # noqa: E402
 import engine  # noqa: E402
+import preflight  # noqa: E402
+import render  # noqa: E402
+import txt_input  # noqa: E402
 
 
 def base_data():
@@ -394,6 +397,86 @@ class RegressionTests(unittest.TestCase):
                 result = compute.compute(item)
                 self.assertTrue(result["ok"], result["blockers"])
                 self.assertEqual(result["accreditation"]["show_logo"], expected)
+
+
+class EnvironmentMissingTests(unittest.TestCase):
+    def _template(self, body):
+        import tempfile
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".tex", delete=False, encoding="utf-8"
+        )
+        handle.write("\\documentclass{article}\\begin{document}" + body
+                     + "\\end{document}\n")
+        handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def test_txt_accepts_explicit_missing_marker(self):
+        registry = txt_input.terms.load_registry()
+        local_maps = {
+            "keys": {}, "table": {}, "values": {}, "component": {},
+            "profiles": {}, "profile_tables": {},
+        }
+        for canonical in ("env_temperature", "env_humidity"):
+            spec = registry["inputs"][canonical]
+            for marker in ("N/A", "-"):
+                with self.subTest(canonical=canonical, marker=marker):
+                    value = txt_input._parse_value(
+                        canonical, spec, marker, 1, local_maps, registry
+                    )
+                    self.assertEqual(value, marker)
+
+    def test_compute_allows_explicit_na_environment(self):
+        data = base_data()
+        data["environment"] = {
+            "temperature": {"readings": "N/A"},
+            "humidity": {"readings": "-"},
+        }
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        self.assertEqual(result["environment"], {})
+
+    def test_compute_keeps_numeric_environment_when_other_side_na(self):
+        data = base_data()
+        data["environment"] = {
+            "temperature": {"readings": "N/A"},
+            "humidity": {
+                "readings": [50.1, 50.2],
+                "resolution": 0.1,
+                "cert_u": 1.2,
+                "cert_k": 2,
+                "unit": "%RH",
+            },
+        }
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        self.assertNotIn("temperature", result["environment"])
+        self.assertIn("humidity", result["environment"])
+
+    def test_preflight_accepts_explicit_na_and_still_blocks_absent(self):
+        template = self._template(
+            "{{ENV_TEMPERATURE}} {{ENV_HUMIDITY}} "
+            "{{ENV_TEMPERATURE_RAW}} {{ENV_TEMPERATURE_UNIT}} "
+            "{{ENV_HUMIDITY_RAW}} {{ENV_HUMIDITY_UNIT}}"
+        )
+        data = base_data()
+        data["environment"] = {
+            "temperature": {"readings": "N/A"},
+            "humidity": {"readings": "N/A"},
+        }
+        result = compute.compute(data)
+        report = preflight.check_template(data, result, template)
+        self.assertTrue(report["ok"], report["missing"])
+        values = render.build_values(data, result)
+        self.assertIsInstance(values["ENV_TEMPERATURE"], render.ExplicitValue)
+        self.assertEqual(values["ENV_TEMPERATURE_UNIT"], "")
+
+        absent = base_data()
+        absent_result = compute.compute(absent)
+        absent_report = preflight.check_template(absent, absent_result, template)
+        self.assertFalse(absent_report["ok"])
+        tokens = {item["token"] for item in absent_report["missing"]}
+        self.assertIn("ENV_TEMPERATURE", tokens)
 
 
 if __name__ == "__main__":

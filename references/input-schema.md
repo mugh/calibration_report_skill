@@ -208,7 +208,9 @@ The report/UUT unit is authoritative: `unit` (when supplied) must equal
 
 Budget per quantity: repeatability `s/sqrt(n)` (zero with note when one
 reading), certificate `cert_u/cert_k`, resolution `(q/2)/sqrt(3)`. Environment
-budgets are never added to calibration `u_c`.
+budgets are never added to calibration `u_c`. A quantity may instead have
+`"readings": "N/A"` (or `"-"`) to mark it as not recorded; it is omitted from
+the environment result, and its report tokens render as explicit `N/A`.
 
 ## Arithmetic and rounding
 

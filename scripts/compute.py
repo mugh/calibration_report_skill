@@ -317,8 +317,20 @@ def conformity_status(deviation, tolerance, mode, guard, U):
 
 # ---------------------------------------------------------------- env
 
+MISSING_MARKERS = ("-", "N/A")
+
+
+def env_is_missing(raw):
+    """True when environment readings are an explicit N/A / - marker."""
+    return (
+        isinstance(raw, dict)
+        and isinstance(raw.get("readings"), str)
+        and raw["readings"].strip() in MISSING_MARKERS
+    )
+
+
 def env_block(raw, label):
-    if not raw:
+    if not raw or env_is_missing(raw):
         return None
     readings = [as_float(x, f"environment.{label}") for x in raw.get("readings", [])]
     readings = [x for x in readings if x is not None]
@@ -1066,6 +1078,8 @@ def _compute_one(data):
 
     env_in = data.get("environment", {}) or {}
     for key, raw in env_in.items():
+        if env_is_missing(raw):
+            continue
         if raw and raw.get("readings"):
             if raw.get("resolution") in (None, ""):
                 blockers.append(f"Environment {key}: resolution missing.")

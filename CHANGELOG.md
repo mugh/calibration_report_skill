@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1 (2026-12-28)
+
+- Environment temperature and humidity accept an explicit `N/A` (or `-`)
+  marker in TXT/JSON, for example on-site calibration where the room
+  condition was not recorded. The quantity is omitted from the environment
+  budget and its report tokens render as explicit `N/A` so preflight passes;
+  an absent environment block is still blocked.
+
 ## 0.9.0 (2026-12-25)
 
 - Conformity at negative setpoints: tolerance and guard expressions use absolute

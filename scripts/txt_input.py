@@ -24,6 +24,7 @@ import terms
 
 MAX_RAW_SLOTS = terms.load_registry()["table"]["max_slots"]
 NUMBER_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
+MISSING_MARKERS = ("-", "N/A")
 TAG_RE = re.compile(
     r"^\[\s*(group|g|tool|t|section|s)(?:\s+(.*?))?\s*\]$", re.I
 )
@@ -277,6 +278,8 @@ def _parse_value(canonical, spec, raw, line, local_maps, registry, source=None):
     text = str(raw).strip()
     if not text:
         raise TxtInputError(line, f"key {canonical!r} has an empty value", source)
+    if spec.get("allow_missing") and text in MISSING_MARKERS:
+        return text
     kind = spec["kind"]
     if kind == "text":
         return text

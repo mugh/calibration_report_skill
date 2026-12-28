@@ -394,6 +394,7 @@
     },
     "env_temperature": {
       "kind": "number_list",
+      "allow_missing": true,
       "target": "environment.temperature.readings",
       "scopes": [
         "report"
@@ -453,6 +454,7 @@
     },
     "env_humidity": {
       "kind": "number_list",
+      "allow_missing": true,
       "target": "environment.humidity.readings",
       "scopes": [
         "report"

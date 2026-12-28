@@ -105,7 +105,7 @@ def env_text(block, unit):
     return f"{text} {block_unit}".strip()
 
 
-def env_tokens(env, unit):
+def env_tokens(env, unit, explicit_missing=()):
     """Placeholders for environment raw readings, mean, U, unit, count, res."""
     values = {}
     specs = (
@@ -115,7 +115,14 @@ def env_tokens(env, unit):
     for key, prefix, default_unit in specs:
         block = (env or {}).get(key)
         if not block:
-            entries = {name: "N/A" for name in ("RAW", "MEAN", "U", "UNIT", "N", "RES")}
+            if key in explicit_missing:
+                entries = {
+                    name: ExplicitValue("N/A")
+                    for name in ("RAW", "MEAN", "U", "N", "RES")
+                }
+                entries["UNIT"] = ""
+            else:
+                entries = {name: "N/A" for name in ("RAW", "MEAN", "U", "UNIT", "N", "RES")}
         else:
             dec = block.get("decimals")
             readings = block.get("readings") or []
@@ -271,9 +278,23 @@ def input_text(mapping, key, default="-"):
     return default
 
 
+def env_explicit_missing(data):
+    """Environment quantities explicitly marked N/A / - in input data."""
+    env = (data or {}).get("environment") or {}
+    missing = set()
+    for key in ("temperature", "humidity"):
+        raw = env.get(key)
+        if isinstance(raw, dict):
+            readings = raw.get("readings")
+            if isinstance(readings, str) and readings.strip() in MISSING_MARKERS:
+                missing.add(key)
+    return missing
+
+
 def build_values(data, result):
     uut = data.get("uut", {}) or {}
-    result_uut = result.get("uut", {}) or {}
+    result_uut = result.get("uut", {})
+    env_missing = env_explicit_missing(data) or {}
     uut_res = result_uut.get("resolution", uut.get("resolution"))
     conversion = data.get("conversion") or {}
     unit_source = (
@@ -410,8 +431,14 @@ def build_values(data, result):
         "INPUT_TYPE": input_text(data, "input_type", "-"),
         "RESULT_LABEL": "Correction" if result.get("result_mode") == "correction"
                         else "Deviation",
-        "ENV_TEMPERATURE": env_text(result.get("environment", {}).get("temperature"), unit),
-        "ENV_HUMIDITY": env_text(result.get("environment", {}).get("humidity"), "%RH"),
+        "ENV_TEMPERATURE": (
+            ExplicitValue("N/A") if "temperature" in env_missing
+            else env_text(result.get("environment", {}).get("temperature"), unit)
+        ),
+        "ENV_HUMIDITY": (
+            ExplicitValue("N/A") if "humidity" in env_missing
+            else env_text(result.get("environment", {}).get("humidity"), "%RH")
+        ),
         "INSTRUMENTS": instrument_text(data.get("standards", [])),
         "INSTRUMENTS_CORRECTION": instrument_text(
             data.get("standards", []), roles=("standard",)
@@ -430,7 +457,7 @@ def build_values(data, result):
         "SCOPE_NOTE": scope_note,
         "ISO17025_LOGO": "",
     }
-    values.update(env_tokens(result.get("environment", {}), unit))
+    values.update(env_tokens(result.get("environment", {}), unit, env_missing))
     proc_explicit = (
         isinstance(proc_raw, str) and proc_raw.strip() in MISSING_MARKERS
     )
