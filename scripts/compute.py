@@ -257,9 +257,24 @@ def correction_lookup(points, x, method="linear"):
     return interp_correction(points, x)
 
 
+def normalize_coverage_factor_mode(value):
+    if value is None or value == "":
+        return "2"
+    key = str(value).strip().lower().replace(" ", "_").replace("-", "_")
+    if key in ("2", "fixed2", "fixed_2", "k2", "k_2", "k=2"):
+        return "2"
+    if key in ("dof", "welch_satterthwaite", "welch_satterthwaites", "ws"):
+        return "dof"
+    raise ValueError(
+        "coverage_factor_mode must be '2' or 'dof' "
+        f"(aliases: fixed2, welch_satterthwaite), got {value!r}."
+    )
+
+
 # ---------------------------------------------------------------- components
 
-def combine(components):
+def combine(components, coverage_factor_mode="2"):
+    mode = normalize_coverage_factor_mode(coverage_factor_mode)
     uc_sq = sum((item["c"] * item["ui"]) ** 2 for item in components)
     uc = math.sqrt(uc_sq)
     if uc == 0:
@@ -276,10 +291,12 @@ def combine(components):
         denom += (item["c"] * item["ui"]) ** 4 / dof
     if not finite or denom == 0:
         nu_eff = None
-        k = 2.0
     else:
         nu_eff = uc ** 4 / denom
+    if mode == "dof":
         k = t_ppf_95(nu_eff)
+    else:
+        k = 2.0
     return uc, nu_eff, k
 
 
@@ -420,6 +437,7 @@ SECTION_FIELDS = (
     "profile",
     "profile_txt",
     "presentation",
+    "coverage_factor_mode",
 )
 
 
@@ -745,6 +763,13 @@ def _compute_one(data):
     result_mode = data.get("result_mode") or "deviation"
     options = data.get("options", {}) or {}
     skip_blocked = bool(options.get("skip_blocked_points"))
+    try:
+        coverage_factor_mode = normalize_coverage_factor_mode(
+            data.get("coverage_factor_mode")
+        )
+    except ValueError as exc:
+        blockers.append(str(exc))
+        coverage_factor_mode = "2"
 
     if result_mode not in ("deviation", "correction"):
         raise ValueError("result_mode must be 'deviation' or 'correction'")
@@ -1018,7 +1043,7 @@ def _compute_one(data):
                 blockers.append(f"Point {idx} ({sp:g}): guard band must not be negative.")
                 continue
 
-        uc, nu_eff, k = combine(resolved)
+        uc, nu_eff, k = combine(resolved, coverage_factor_mode)
         U_computed = k * uc
         cmc = None if has_conversion else pick_cmc(data.get("cmc", []), sp)
         U_report = U_computed
@@ -1068,6 +1093,7 @@ def _compute_one(data):
             "U_report_2sf": round_sig(U_report, 2),
             "tolerance": point_tolerance,
             "tolerance_not_applicable": tolerance_not_applicable,
+            "coverage_factor_mode": coverage_factor_mode,
             "status": status,
             "decimals": {
                 "uut": uut_dec,
@@ -1130,6 +1156,7 @@ def _compute_one(data):
             "basis": tolerance_basis,
         },
         "result_mode": result_mode,
+        "coverage_factor_mode": coverage_factor_mode,
         "correction_method": base_correction_method,
         "std_unit": std_unit,
         "environment": env,
@@ -1473,6 +1500,14 @@ def _complete_profile_result(manifest, data, draft, pre_warnings):
                 value = None
             if value is not None:
                 valid_setpoints.append(value)
+        try:
+            coverage_factor_mode = normalize_coverage_factor_mode(
+                section.get("coverage_factor_mode", data.get("coverage_factor_mode"))
+            )
+        except ValueError as exc:
+            section_blockers.append(str(exc))
+            coverage_factor_mode = "2"
+        section["coverage_factor_mode"] = coverage_factor_mode
         for idx, point in enumerate(points, start=1):
             sp = point.get("setpoint")
             point.setdefault("index", idx)
@@ -1513,7 +1548,7 @@ def _complete_profile_result(manifest, data, draft, pre_warnings):
                     break
             if failed:
                 continue
-            uc, nu_eff, k = combine(resolved)
+            uc, nu_eff, k = combine(resolved, coverage_factor_mode)
             U_computed = k * uc
             cmc = None
             if not conversion_in:
@@ -1550,6 +1585,7 @@ def _complete_profile_result(manifest, data, draft, pre_warnings):
                 "error_percent": error_percent,
                 "error_percent_basis": tolerance_basis,
                 "tolerance": point.get("tolerance"),
+                "coverage_factor_mode": coverage_factor_mode,
                 "status": point.get("status", "NOT_EVALUATED"),
             })
         section["points"] = points

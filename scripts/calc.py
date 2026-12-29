@@ -655,7 +655,8 @@ def build_calc(data, result):
             size="8.5pt", spaceAfter="1pt",
         )
         holder.para(
-            f"nu_eff = {fnum(point.get('nu_eff'), 8)}; k = {fnum(point.get('k'), 8)}",
+            f"nu_eff = {fnum(point.get('nu_eff'), 8)}; k = {fnum(point.get('k'), 8)}; "
+            f"mode = {point.get('coverage_factor_mode') or result.get('coverage_factor_mode') or '2'}",
             size="8.5pt", spaceAfter="1pt",
         )
         holder.para(
@@ -914,6 +915,15 @@ def build_calc_multi(data, result):
                 for key, value in (manifest.get("defaults") or {}).items():
                     section_data.setdefault(key, value)
                 calc_result = ctx["result"]
+                mode_value = (
+                    ctx["result"].get("coverage_factor_mode")
+                    or section_data.get("coverage_factor_mode")
+                    or "2"
+                )
+                holder.para(
+                    f"Coverage factor mode: {mode_value}",
+                    size="8.5pt", italic=True, spaceAfter="3pt",
+                )
                 frequency = (
                     ((section_data.get("profile_txt") or {}).get("keys") or {}).get("frequency")
                 )
@@ -1092,7 +1102,8 @@ def build_calc_multi(data, result):
                 f"Point {point.get('index')}: u_c = "
                 f"{fnum(point.get('uc'), 8)} {unit}; nu_eff = "
                 f"{fnum(point.get('nu_eff'), 4)}; k = "
-                f"{fnum(point.get('k'), 4)}; U = "
+                f"{fnum(point.get('k'), 4)}; mode = "
+                f"{point.get('coverage_factor_mode') or ctx['result'].get('coverage_factor_mode') or '2'}; U = "
                 f"{fnum(point.get('U_computed'), 8)} {unit}; U report = "
                 f"{fmt_u(point.get('U_report_2sf'))} {unit}"
                 + (" (CMC applied)" if point.get("cmc_applied") else ""),

@@ -669,6 +669,12 @@ def build_section_values(data, result, index):
         prefix + "COUNT": str(len(result.get("points", []))),
         prefix + "RESULT_MODE": result.get("result_mode", ""),
         prefix + "PROFILE": result.get("profile") or data.get("profile") or "general",
+        prefix + "K_LABEL": (
+            "K=dof"
+            if (result.get("coverage_factor_mode")
+                or data.get("coverage_factor_mode")) == "dof"
+            else "K=2"
+        ),
     })
     return values
 

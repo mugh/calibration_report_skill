@@ -117,6 +117,9 @@ See `terms/core.json` for the complete registry (types, scope, tokens). Groups:
   `procedure`, `barometer`, `gravitation`, `iso17025_logo_file`,
   `iso17025_logo_width`, `profile`, `template`, `presentation`, `quantity`,
   `input_type`, `unit`, `result_mode`, `correction_method`, `label`.
+- Coverage factor: `coverage_factor_mode`: `2` (default fixed K=2) or `dof`
+  (Welch-Satterthwaite effective dof, Student t 95%); aliases `fixed2`,
+  `welch_satterthwaite`; allowed report or section scope.
 - Environment: `env_temperature`, `env_temperature_unit`,
   `env_temperature_resolution`, `env_temperature_cert_u`,
   `env_temperature_cert_k`; the same set for `env_humidity_*` with default unit

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.7 (2026-12-29)
+
+- Add `coverage_factor_mode` input (`2` default fixed K=2, `dof` uses
+  Welch-Satterthwaite effective dof with Student t 95%; aliases `fixed2` and
+  `welch_satterthwaite` accepted). Report-level or per-section override.
+- Add core section token `{{S#_K_LABEL}}` (`K=2` or `K=dof`); templates use the
+  placeholder instead of hardcoded K=2. Calculation sheet shows actual `k` and
+  mode per point.
+
 ## 0.9.6 (2026-12-29)
 
 - Conformity percentage tolerance at zero basis (for example `10% * setpoint`

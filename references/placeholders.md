@@ -133,11 +133,13 @@ block for fixed layouts.
 Prefix tokens with `S<n>_` (first section `S1_`). Section extras:
 `{{S1_ID}}`, `{{S1_LABEL}}`, `{{S1_QUANTITY}}`, `{{S1_UNIT}}`,
 `{{S1_STANDARD_UNIT}}`, `{{S1_NUMBER}}`, `{{S1_COUNT}}`,
-`{{S1_RESULT_MODE}}`. Any scalar or row token can be section-prefixed.
+`{{S1_RESULT_MODE}}`, `{{S1_PROFILE}}`, `{{S1_K_LABEL}}` (`K=2` or
+`K=dof`). Any scalar or row token can be section-prefixed.
 
 Wrap a block in `[[SECTION_BEGIN]]`/`[[SECTION_END]]`; write the block with
 `S1_` tokens and the renderer clones it per section. Each cloned section starts
-on a new page. Rows whose point index exceeds the section count are removed.
+on a new page unless the template meta sets `section_sep=space`. Rows whose
+point index exceeds the section count are removed.
 Use `[[SECTION_BEGIN:<profile>]]` to repeat only sections computed by that
 profile; the cloned block keeps the section's actual `S#_` index.
 

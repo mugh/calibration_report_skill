@@ -870,5 +870,54 @@ def present(result, manifest):
         self.assertNotIn("B{{S1_PROFILE}}", expanded)
 
 
+class CoverageFactorTests(unittest.TestCase):
+    def _dof2_data(self):
+        data = base_data()
+        data["components"] = [{
+            "name": "Finite dof", "type": "A", "value": "1",
+            "divisor": 1, "c": 1, "dof": 2, "domain": "uut",
+        }]
+        return data
+
+    def test_default_is_fixed_k2(self):
+        result = compute.compute(self._dof2_data())
+        self.assertTrue(result["ok"], result["blockers"])
+        point = result["points"][0]
+        self.assertEqual(result["coverage_factor_mode"], "2")
+        self.assertEqual(point["coverage_factor_mode"], "2")
+        self.assertEqual(point["k"], 2.0)
+        self.assertAlmostEqual(point["U_computed"], 2.0, places=9)
+        values = render.build_section_values(self._dof2_data(), result, 1)
+        self.assertEqual(values["S1_K_LABEL"], "K=2")
+
+    def test_dof_mode_uses_student_t(self):
+        data = self._dof2_data()
+        data["coverage_factor_mode"] = "dof"
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        point = result["points"][0]
+        expected_k = compute.t_ppf_95(2.0)
+        self.assertEqual(result["coverage_factor_mode"], "dof")
+        self.assertAlmostEqual(point["k"], expected_k, places=9)
+        self.assertAlmostEqual(point["U_computed"], expected_k, places=9)
+        values = render.build_section_values(data, result, 1)
+        self.assertEqual(values["S1_K_LABEL"], "K=dof")
+
+    def test_mode_aliases_and_invalid(self):
+        for value, expected in (
+            ("fixed2", "2"), ("welch_satterthwaite", "dof"),
+        ):
+            data = self._dof2_data()
+            data["coverage_factor_mode"] = value
+            result = compute.compute(data)
+            self.assertTrue(result["ok"], result["blockers"])
+            self.assertEqual(result["coverage_factor_mode"], expected)
+        data = self._dof2_data()
+        data["coverage_factor_mode"] = "invalid"
+        result = compute.compute(data)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("coverage_factor_mode" in b for b in result["blockers"]))
+
+
 if __name__ == "__main__":
     unittest.main()

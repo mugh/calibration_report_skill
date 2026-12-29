@@ -79,7 +79,8 @@ Individual stages are available as `txt_input.py`, `compute.py`,
   optional user aliases; there is no bundled alias default.
 - **Uncertainty**: user components with `name`, `type`, `value`, `divisor`,
   `c`, `dof`, optional `domain`/`standard`; safe expressions (`sqrt`, `stdev`,
-  `setpoint`, `std.cert_u`, ...), no `eval()`.
+  `setpoint`, `std.cert_u`, ...), no `eval()`. `coverage_factor_mode` selects
+  fixed `2` (default) or `dof` (Welch-Satterthwaite Student t 95%).
 - **Units**: explicit standard-to-UUT conversion with `factor` and optional
   `offset` (e.g. `10 mV = 1000 A -> factor: 100`, `deg C -> deg F -> 1.8, 32`).
   Report/display unit is the user's UUT unit; corrections are summed in the

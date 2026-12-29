@@ -624,6 +624,31 @@
       ],
       "tokens": [],
       "description": "Measurement points in JSON form."
+    },
+    "coverage_factor_mode": {
+      "kind": "enum",
+      "values": [
+        "2",
+        "dof"
+      ],
+      "aliases": {
+        "fixed2": "2",
+        "fixed_2": "2",
+        "k2": "2",
+        "k_2": "2",
+        "welch_satterthwaite": "dof",
+        "welchsatterthwaite": "dof",
+        "ws": "dof"
+      },
+      "target": "coverage_factor_mode",
+      "scopes": [
+        "report",
+        "section"
+      ],
+      "tokens": [
+        "K_LABEL"
+      ],
+      "description": "Coverage factor mode: '2' (fixed k=2, default) or 'dof' (Welch-Satterthwaite Student t 95%)."
     }
   },
   "component_fields": {
@@ -813,7 +838,8 @@
       "NUMBER": "section number",
       "COUNT": "number of points",
       "RESULT_MODE": "deviation or correction",
-      "PROFILE": "section profile name (general or profile override)"
+      "PROFILE": "section profile name (general or profile override)",
+      "K_LABEL": "coverage factor label K=2 or K=dof"
     }
   },
   "units": {

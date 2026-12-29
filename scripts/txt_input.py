@@ -295,6 +295,11 @@ def _parse_value(canonical, spec, raw, line, local_maps, registry, source=None):
     if kind == "enum":
         norm = terms.normalize_term(text)
         mapped = local_maps["values"].get(norm, norm)
+        aliases = {
+            terms.normalize_term(alias): target
+            for alias, target in (spec.get("aliases") or {}).items()
+        }
+        mapped = aliases.get(mapped, mapped)
         allowed = spec.get("values") or []
         if mapped not in allowed:
             raise TxtInputError(
