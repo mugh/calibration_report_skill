@@ -416,6 +416,10 @@ SECTION_FIELDS = (
     "range",
     "standards",
     "footnote",
+    "procedure",
+    "profile",
+    "profile_txt",
+    "presentation",
 )
 
 
@@ -491,6 +495,12 @@ def section_view(common, section):
         if section.get("standards") is not None
         else common.get("standards", [])
     )
+    lab = dict(common.get("lab") or {})
+    if section.get("procedure") is not None:
+        lab["procedure"] = section.get("procedure")
+    view["lab"] = lab
+    if section.get("profile") is not None:
+        view["profile"] = section.get("profile")
     return view
 
 
@@ -1497,7 +1507,12 @@ def _complete_profile_result(manifest, data, draft, pre_warnings):
             U_computed = k * uc
             cmc = None
             if not conversion_in:
-                cmc = pick_cmc(data.get("cmc", []), sp_num)
+                cmc_ranges = (
+                    section.get("cmc")
+                    if section.get("cmc") is not None
+                    else data.get("cmc", [])
+                )
+                cmc = pick_cmc(cmc_ranges, sp_num)
             U_report = U_computed
             cmc_applied = False
             if cmc is not None and U_computed < cmc:
@@ -1652,6 +1667,217 @@ def _complete_profile_result(manifest, data, draft, pre_warnings):
     return top
 
 
+
+_PROFILE_SENSITIVE_SECTION_FIELDS = (
+    "unit",
+    "quantity",
+    "std_unit",
+    "conversion",
+    "correction_method",
+    "result_mode",
+    "input_type",
+    "components",
+    "cmc",
+    "conformity",
+    "standards",
+)
+
+
+def _composed_section_view(data, common, section, raw_section, profile_name):
+    view = section_view(common, section)
+    report_profile = data.get("profile") or "general"
+    if profile_name != report_profile:
+        explicit = set((raw_section or {}).keys())
+        for key in _PROFILE_SENSITIVE_SECTION_FIELDS:
+            if key not in explicit:
+                view.pop(key, None)
+        view["uut"] = dict(common.get("uut", {}) or {})
+        if section.get("resolution") is not None:
+            view["uut"]["resolution"] = section["resolution"]
+        if section.get("range") is not None:
+            view["uut"]["range"] = section["range"]
+    view["profile"] = profile_name
+    if profile_name != "general":
+        profile_txt = dict(section.get("profile_txt") or {})
+        if not profile_txt and profile_name == report_profile:
+            profile_txt = dict(common.get("profile_txt") or {})
+        view["profile_txt"] = profile_txt
+    return view
+
+
+def compute_composed(data, common, sections):
+    """Compute a report whose sections use different profile engines."""
+    report_profile = data.get("profile") or "general"
+    raw_sections = data.get("sections")
+    if not isinstance(raw_sections, list):
+        raw_sections = [data]
+    profile_cache = {}
+    section_results = []
+
+    for index, section in enumerate(sections):
+        raw_section = raw_sections[index] if index < len(raw_sections) else section
+        profile_name = section.get("profile") or report_profile
+        view = _composed_section_view(
+            data, common, section, raw_section, profile_name
+        )
+        gate_blockers, gate_warnings = standard_gate_blockers(view)
+
+        if profile_name == "general":
+            result = _compute_one(view)
+            if gate_blockers:
+                result["blockers"] = list(gate_blockers) + list(result.get("blockers") or [])
+                result["warnings"] = list(gate_warnings) + list(result.get("warnings") or [])
+                result["ok"] = False
+            result["id"] = section["id"]
+            result["label"] = section["label"]
+            result["quantity"] = view.get("quantity") or section["label"]
+            result["unit"] = view.get("unit") or ""
+            result["std_unit"] = result.get("std_unit") or ""
+            result["profile"] = "general"
+            result.setdefault("profile_tokens", {})
+            result.setdefault("profile_row_groups", {})
+            section_results.append(result)
+            continue
+
+        if profile_name not in profile_cache:
+            profile_cache[profile_name] = load_profile(profile_name)
+        manifest, hooks, _folder = profile_cache[profile_name]
+        _merge_defaults(view, manifest.get("defaults") or {})
+        pre_blockers = list(gate_blockers)
+        pre_warnings = list(gate_warnings)
+        if hooks is not None and hasattr(hooks, "validate"):
+            pre_blockers.extend(hooks.validate(view, manifest) or [])
+        if pre_blockers or hooks is None or not hasattr(hooks, "compute"):
+            message = pre_blockers or [
+                f"Profile {profile_name!r}: hooks.compute is required."
+            ]
+            result = {
+                "ok": False,
+                "blockers": list(message),
+                "warnings": pre_warnings,
+                "id": section["id"],
+                "label": section.get("label") or profile_name,
+                "quantity": view.get("quantity") or profile_name,
+                "unit": view.get("unit") or "",
+                "std_unit": view.get("unit") or "",
+                "profile": profile_name,
+                "points": [],
+                "standards": standards_summary(view.get("standards") or []),
+                "uut": uut_summary(
+                    view.get("uut") or {},
+                    (view.get("uut") or {}).get("resolution"),
+                    None,
+                    view.get("unit") or "",
+                ),
+                "conformity": section.get("conformity") or {"enabled": False},
+                "result_mode": view.get("result_mode") or "deviation",
+                "profile_tokens": {},
+                "profile_row_groups": {},
+            }
+            section_results.append(result)
+            continue
+
+        draft = hooks.compute(view, profile_api(), manifest)
+        completed = _complete_profile_result(
+            manifest, view, draft, pre_warnings
+        )
+        if hasattr(hooks, "present"):
+            extra = hooks.present(completed, manifest)
+            if isinstance(extra, dict):
+                for key in ("profile_tokens", "profile_row_groups", "presentation"):
+                    if key in extra:
+                        completed[key] = extra[key]
+        nested = completed.get("sections") or [completed]
+        result = dict(nested[0])
+        result["profile"] = profile_name
+        result["id"] = section["id"]
+        result["label"] = result.get("label") or section.get("label") or profile_name
+        result["quantity"] = result.get("quantity") or view.get("quantity") or profile_name
+        result["unit"] = result.get("unit") or view.get("unit") or ""
+        result["std_unit"] = result.get("std_unit") or result["unit"]
+        result.setdefault("standards", standards_summary(view.get("standards") or []))
+        result.setdefault("profile_tokens", {})
+        result.setdefault("profile_row_groups", {})
+        section_results.append(result)
+
+    all_points = [
+        point for section in section_results for point in section.get("points", [])
+    ]
+    total_points = len(all_points)
+    in_scope_points = sum(1 for point in all_points if point.get("in_scope"))
+    scope_ratio = in_scope_points / total_points if total_points else 0.0
+    logo_file = str(data.get("iso17025_logo_file") or "")
+    accreditation = {
+        "logo_file": logo_file,
+        "total_points": total_points,
+        "in_scope_points": in_scope_points,
+        "out_of_scope_points": total_points - in_scope_points,
+        "ratio": scope_ratio,
+        "threshold": 0.5,
+        "show_logo": total_points > 0 and scope_ratio > 0.5,
+    }
+    for section in section_results:
+        section["accreditation"] = accreditation
+
+    multiple = len(section_results) > 1
+
+    def flatten(key):
+        items = []
+        for section in section_results:
+            prefix = f"[{section.get('label')}] " if multiple else ""
+            items.extend(prefix + str(item) for item in section.get(key, []))
+        return list(dict.fromkeys(items))
+
+    blockers = flatten("blockers")
+    warnings = flatten("warnings")
+    ok = all(section.get("ok") for section in section_results) and bool(section_results)
+
+    standards_map = {}
+    for section in section_results:
+        for std in section.get("standards", []) or []:
+            standards_map[str(std.get("asset_id"))] = std
+    common_uut = common.get("uut", {}) or {}
+    resolutions = {section.get("uut", {}).get("resolution") for section in section_results}
+    units = {section.get("uut", {}).get("unit") for section in section_results}
+    merged_uut = dict(common_uut)
+    merged_uut.update({
+        "resolution": resolutions.pop() if len(resolutions) == 1 else None,
+        "decimals": None,
+        "unit": units.pop() if len(units) == 1 else None,
+    })
+    top = {
+        "ok": ok,
+        "profile": report_profile,
+        "blockers": blockers,
+        "warnings": warnings,
+        "accreditation": accreditation,
+        "sections": section_results,
+        "environment": (
+            section_results[0].get("environment", {}) if section_results else {}
+        ),
+        "options": data.get("options", {}) or {},
+        "lab": data.get("lab") or {},
+        "profile_txt": data.get("profile_txt") or {},
+        "presentation": data.get("presentation") or "default",
+        "uut": merged_uut,
+        "standards": list(standards_map.values()),
+        "points": [],
+        "overall": _aggregate_overall(section_results),
+        "conformity": section_results[0].get("conformity") if section_results else None,
+        "result_mode": (
+            section_results[0].get("result_mode") if section_results else None
+        ),
+        "conversion": None,
+        "quantity": ", ".join(dict.fromkeys(
+            section.get("quantity") or section.get("label") or ""
+            for section in section_results
+        )),
+        "profile_tokens": {},
+        "profile_row_groups": {},
+    }
+    return top
+
+
 def compute(data):
     """Compute one or more sections and return one report result."""
     profile_name = data.get("profile") or "general"
@@ -1713,11 +1939,21 @@ def compute(data):
                         section["profile_row_groups"] = result.get("profile_row_groups") or {}
                         if "presentation" in result:
                             section["presentation"] = result["presentation"]
+        if isinstance(result.get("sections"), list):
+            for section in result["sections"]:
+                section.setdefault("profile", manifest["name"])
         result["profile"] = manifest["name"]
         result.setdefault("ok", not result.get("blockers"))
         return finalize(result)
 
     common, sections = normalize_sections(data)
+    report_profile = data.get("profile") or "general"
+    if any(
+        (section.get("profile") or report_profile) != report_profile
+        for section in sections
+    ):
+        return finalize(compute_composed(data, common, sections))
+
     section_results = []
 
     for section in sections:
@@ -1728,6 +1964,7 @@ def compute(data):
         result["quantity"] = view.get("quantity") or section["label"]
         result["unit"] = view.get("unit") or ""
         result["std_unit"] = result.get("std_unit") or ""
+        result["profile"] = report_profile
         section_results.append(result)
 
     all_points = [

@@ -375,7 +375,26 @@ def check_template(data, result, template, section=None):
     else:
         instrument_data = data
     section_count = 1 if section else len(sections)
-    expanded_source, _ = render.expand_sections_tex(source, section_count)
+    section_results = result.get("sections") or []
+    if section:
+        index, _sec = render.find_section(sections, section)
+        selected_result = (
+            section_results[index - 1]
+            if index - 1 < len(section_results) else result
+        )
+        profiles = [
+            selected_result.get("profile")
+            or data.get("profile") or "general"
+        ]
+    else:
+        report_profile = data.get("profile") or result.get("profile") or "general"
+        profiles = [
+            (section_result.get("profile") or report_profile)
+            for section_result in section_results
+        ] or [report_profile]
+    expanded_source, _ = render.expand_sections_tex(
+        source, section_count, profiles=profiles
+    )
     expanded_source = render.expand_instruments_tex(
         expanded_source, render.merge_standards(instrument_data)
     )

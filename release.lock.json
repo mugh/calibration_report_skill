@@ -1,21 +1,21 @@
 {
   "name": "calibration-report-skill",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "approved_by": "Mughni Yumashar",
-  "approved_at": "2026-12-28",
-  "note": "Normalize N/A case",
+  "approved_at": "2026-12-29",
+  "note": "v0.9.5 auto-combine core profiles, composed templates, flow section spacing",
   "files": {
-    "VERSION": "a61cc7a990558a2b76c4a814eb233267e219158dcf184b6b30ce458d27027674",
-    "terms/core.json": "f88bd58fbcea57653605154a56955120b7c92beb0c53a5caac65ed4c6e6c62b3",
+    "VERSION": "8780409dbc52c96276102c5a079a7d3e325510d7bf87af5257508ecc088a3730",
+    "terms/core.json": "e30b9db9d825c2bc1f0bdd7848fee32c673f4178977805cd22ee77d30c13b61b",
     "scripts/terms.py": "d6441aec856eb03a094fa8e935c5fcb484b051738feee976f1c8a2d154ab5810",
     "scripts/engine.py": "f52d66dfe2b395f5fe7a37f3a764eae4a48e901c915aef8d9d10a05e0cb01fba",
-    "scripts/compute.py": "2a1da1e08ee4c93389f6dda54eda8ffb0bb4eb320de0d80353b520e36d680cf2",
-    "scripts/render.py": "223c071765b450afa7937732ebbc5335f71b7566297555faad75ab8c82d31268",
-    "scripts/calc.py": "8d778fbefd7201baad8e172336f2d5505e05fb4ab25b3b05df72e0f814c44fa9",
-    "scripts/preflight.py": "038b98aa78b8f09365848eb63e55cb136fb6fb30c3eb71e1bedd2b079b3d9918",
-    "scripts/txt_input.py": "1d5b9b92a056af0059fcc3ca6b120acf073ab7de615de4c81007fbed41d373c3",
+    "scripts/compute.py": "18c4a97507ce8ec7bed292144a85584cffdbe4e88f9bc2be583733fc469ddc1e",
+    "scripts/render.py": "29ad54ff2fb8adbdcb1a9ddd01a8e79f79cf721f8c39d32eac647f66472bf9b9",
+    "scripts/calc.py": "be0f780ec32e19a91e9fc2265b1eba379eb8b0cad582cff0ea3eef7f49f85acb",
+    "scripts/preflight.py": "1145b1bc3018420de6a82b494bb278104d5a06c8ea33aa3297b16c260217d41b",
+    "scripts/txt_input.py": "8e0d0652650148eec07d2d4245c96c8a2b62c76da0458b7d0ac6276811956a44",
     "scripts/run.py": "f64525eaa6c2dcde6d6b5336804def2ae45088eca57066db8c3b3d90ca39d4fe",
     "scripts/template.py": "627979bc986d93732ba6c7ebcbcb4389825063c85147f7df016bd8b0f1eefdce",
-    "scripts/template_registry.py": "65736c5d4e74070ae2f7181a12587426c99810d1f92f1df53fde3dd2e3cd5fa7"
+    "scripts/template_registry.py": "f7891397733445a84dd3ceffa829696faf1c7cd75f99992547fa846bd8b84014"
   }
 }

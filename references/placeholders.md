@@ -138,6 +138,12 @@ Prefix tokens with `S<n>_` (first section `S1_`). Section extras:
 Wrap a block in `[[SECTION_BEGIN]]`/`[[SECTION_END]]`; write the block with
 `S1_` tokens and the renderer clones it per section. Each cloned section starts
 on a new page. Rows whose point index exceeds the section count are removed.
+Use `[[SECTION_BEGIN:<profile>]]` to repeat only sections computed by that
+profile; the cloned block keeps the section's actual `S#_` index.
+
+A composed template declares its compatible profiles in the header, for example
+`% kalibrasi-template: id=lab_field_recorder profile=general profiles=general,time`.
+Token validation then accepts core plus every declared profile token.
 
 ### Repeating table rows
 
@@ -154,15 +160,15 @@ must start with the uppercase profile name and `_` (for example `TIME_`). Row
 groups are declared in `terms.tokens.row_groups` with allowed fields. The
 `time` profile defines:
 
-- Scalars: `TIME_FREQUENCY`, `TIME_EFFECTIVE_FREQUENCY`, `TIME_CORRECTION`,
-  `TIME_DURATION`, `TIME_RELATIVE_ACCURACY`, `TIME_RELATIVE_ACCURACY_PERCENT`,
-  `TIME_ABSOLUTE_ACCURACY_S_PER_MIN`, `TIME_ABSOLUTE_ACCURACY`,
-  `TIME_TIMING_ACCURACY`, `TIME_UNCERTAINTY`, `TIME_UNCERTAINTY_S`,
-  `TIME_ACCEPTABLE_TOLERANCE`, `TIME_TOLERANCE_VALUE`,
-  `TIME_PRESENTATION_LABEL`.
-- Row groups: `SECONDS_`, `MINUTES_`, `HOURS_` with fields `SETPOINT`,
-  `DEVIATION`; `RAW_` with fields `NO`, `STANDARD_START`, `STANDARD_END`,
-  `UUT_START`, `UUT_END`.
+- Scalars: `TIME_FREQUENCY`, `TIME_ACCEPTABLE_TOLERANCE`,
+  `TIME_TOLERANCE_VALUE`, `TIME_LABEL`, `TIME_RELATIVE_ACCURACY_PERCENT`,
+  `TIME_ABSOLUTE_ACCURACY_S_PER_MIN`, `TIME_UNCERTAINTY`, `TIME_K`.
+- Row groups: `TABLE_` with fields `SECOND_SETPOINT`, `SECOND_DEVIATION`,
+  `MINUTE_SETPOINT`, `MINUTE_DEVIATION`, `HOUR_SETPOINT`, `HOUR_DEVIATION`;
+  `RAW_` with fields `NO`, `STANDARD_START`, `STANDARD_END`, `UUT_START`,
+  `UUT_END`.
+- The profile template uses `[[SECTION_BEGIN]]`/`[[SECTION_END]]` with `S1_`
+  tokens; absent sections are not rendered.
 
 ## Fill behaviour
 

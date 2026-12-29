@@ -95,7 +95,7 @@ setpoint uut standard1 standard2 standard3
 Profile tables are declared in the profile `terms.table` block. For `time`:
 
 ```text
-type start1 end1 start2 end2
+side start1 end1 start2 end2
 standard 100 10000 102 10002
 uut 0.3 1:01:23.1 0.5 59:20.4
 ```

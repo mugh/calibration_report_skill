@@ -678,5 +678,74 @@ class DateFormatTests(unittest.TestCase):
             render.USER_PREFERENCES_FILE = old_path
 
 
+
+class CompositionTests(unittest.TestCase):
+    def test_composed_general_and_time_report(self):
+        path = ROOT / "examples" / "input.composed.json"
+        data = json.loads(path.read_text())
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        self.assertEqual(len(result["sections"]), 3)
+        self.assertEqual(
+            [section.get("profile") for section in result["sections"]],
+            ["general", "general", "time"],
+        )
+        temp = result["sections"][0]
+        time = result["sections"][-1]
+        self.assertEqual(temp["points"][0]["cmc"], 0.37)
+        self.assertEqual(time["points"][0]["cmc"], 0.42)
+        self.assertEqual(time["points"][0]["U_report_2sf"], 0.42)
+        self.assertIn("TIME_ABSOLUTE_ACCURACY_S_PER_MIN", time["profile_tokens"])
+        self.assertEqual(time["profile_row_groups"]["RAW_"], 3)
+
+    def test_section_profile_parsing(self):
+        text = (
+            "result: deviation\n"
+            "tgl: 28 dec 2026\n"
+            "trm: 28 dec 2026\n"
+            "tek: Tech\n"
+            "app: App\n"
+            "[t]\n"
+            "id: T1\n"
+            "unit: deg c\n"
+            "res: 0.1\n"
+            "[s]\n"
+            "quantity: Temp\n"
+            "sp inst std1\n"
+            "100 100 100.1\n"
+            "[s]\n"
+            "profile: time\n"
+            "type: countup\n"
+            "unit: s\n"
+            "res: 0.01\n"
+            "freq: 1000\n"
+            "display_seconds: 1 30 60\n"
+            "display_minutes: 1 30 60\n"
+            "display_hours: 1 2 3\n"
+            "side start1 end1\n"
+            "inst 2.19 52:27\n"
+            "std_s 10.717 52:36.38\n"
+        )
+        parsed = txt_input.parse_text(text, "<test>")
+        sections = parsed[0]["data"]["sections"]
+        self.assertEqual(sections[-1].get("profile"), "time")
+        self.assertEqual(sections[-1]["profile_txt"]["keys"]["frequency"], 1000)
+        self.assertEqual(sections[-1]["profile_txt"]["tables"][0]["label_column"], "side")
+
+    def test_profile_filtered_section_expansion_keeps_indices(self):
+        text = (
+            "[[SECTION_BEGIN:general]]G{{S1_PROFILE}}[[SECTION_END]]"
+            "[[SECTION_BEGIN:time]]T{{S1_PROFILE}}[[SECTION_END]]"
+        )
+        expanded, ok = render.expand_sections_tex(
+            text, 3, profiles=["general", "general", "time"]
+        )
+        self.assertTrue(ok)
+        self.assertIn("G{{S1_PROFILE}}", expanded)
+        self.assertIn("G{{S2_PROFILE}}", expanded)
+        self.assertIn("T{{S3_PROFILE}}", expanded)
+        self.assertNotIn("T{{S1_PROFILE}}", expanded)
+
+
 if __name__ == "__main__":
     unittest.main()

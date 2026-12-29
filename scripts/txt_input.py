@@ -64,6 +64,7 @@ class Scope:
         self.line = line
         self.keys = {}
         self.profile_keys = {}
+        self.profile_name = None
         self.table = None
 
 
@@ -536,11 +537,27 @@ def _effective_profile(file_scope, current_group, current_tool, current_scope):
     ]
     name = "general"
     for scope in scopes:
-        if scope is not None and "profile" in scope.keys:
+        if scope is None:
+            continue
+        if getattr(scope, "profile_name", None):
+            name = scope.profile_name
+        elif "profile" in scope.keys:
             value = scope.keys["profile"].get("value")
             if value:
                 name = value
     return name
+
+
+def _valid_section_profile(name):
+    value = str(name or "").strip()
+    if value == "general":
+        return value
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", value):
+        return None
+    manifest = os.path.join(terms.PROFILES_DIR, value, "profile.json")
+    if not os.path.isfile(manifest):
+        return None
+    return value
 
 
 def _prepare_lines(lines, mapped):
@@ -822,14 +839,22 @@ def parse_text(text, source="<input>", name="input.txt", local_maps=None):
                     "scope; move keys above the table or open a new [S]/[T]/[G]",
                     source,
                 )
-            if origin == "profile":
-                if current_scope.kind == "section":
+            if canonical == "profile" and current_scope.kind == "section":
+                selected = _valid_section_profile(value_raw)
+                if selected is None:
                     raise TxtInputError(
                         line_no,
-                        f"profile key {key_raw!r} is not allowed inside [S]; "
-                        "move it to file, [G], or [T] scope",
+                        f"unknown profile {value_raw!r} in section [S]",
                         source,
                     )
+                if current_scope.profile_name is not None:
+                    raise TxtInputError(
+                        line_no, "duplicate profile key in the same scope", source
+                    )
+                current_scope.profile_name = selected
+                profile_terms = terms.load_profile_terms(selected)
+                continue
+            if origin == "profile":
                 if canonical in current_scope.profile_keys:
                     raise TxtInputError(
                         line_no, f"duplicate key {key_raw!r} in the same scope",
@@ -994,6 +1019,14 @@ def parse_text(text, source="<input>", name="input.txt", local_maps=None):
                 section_payload = {}
                 if section.label:
                     section_payload["label"] = section.label
+                if section.profile_name:
+                    section_payload["profile"] = section.profile_name
+                section_profile_keys = {
+                    key: item["value"]
+                    for key, item in section.profile_keys.items()
+                }
+                if section_profile_keys:
+                    section_payload.setdefault("profile_txt", {})["keys"] = section_profile_keys
                 _apply_section(section_entries, section_payload, outer_entries)
                 outer_plain = _plain(outer_entries)
                 if "resolution" not in section_payload and "resolution" in outer_plain:
@@ -1002,14 +1035,12 @@ def parse_text(text, source="<input>", name="input.txt", local_maps=None):
                     section_payload["range"] = outer_plain["range"]
                 if section.table is not None:
                     if section.table.get("kind") == "profile":
-                        section_payload["profile_txt"] = {
-                            "tables": [{
-                                "line": section.table["line"],
-                                "label_column": section.table["label_column"],
-                                "columns": section.table["columns"],
-                                "rows": [row for _line, row in section.table["rows"]],
-                            }]
-                        }
+                        section_payload.setdefault("profile_txt", {})["tables"] = [{
+                            "line": section.table["line"],
+                            "label_column": section.table["label_column"],
+                            "columns": section.table["columns"],
+                            "rows": [row for _line, row in section.table["rows"]],
+                        }]
                         tables_info.append({
                             "scope": "section",
                             "label": section.label,

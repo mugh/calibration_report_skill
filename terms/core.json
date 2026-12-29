@@ -226,7 +226,8 @@
       "kind": "text",
       "target": "lab.procedure",
       "scopes": [
-        "report"
+        "report",
+        "section"
       ],
       "tokens": [
         "PROCEDURE"
@@ -811,7 +812,8 @@
       "STANDARD_UNIT": "section standard unit",
       "NUMBER": "section number",
       "COUNT": "number of points",
-      "RESULT_MODE": "deviation or correction"
+      "RESULT_MODE": "deviation or correction",
+      "PROFILE": "section profile name (general or profile override)"
     }
   },
   "units": {

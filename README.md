@@ -94,7 +94,14 @@ Individual stages are available as `txt_input.py`, `compute.py`,
 - **Templates**: `user/templates/<id>/` (general) and
   `user/profiles/<name>/templates/<id>/` (profile); `template.py`
   new/check/preview/sync. `scripts/docx_extract.py` extracts a DOCX layout for
-  writing a `.tex` template.
+  writing a `.tex` template. Templates may declare
+  `profiles=general,time` and use `[[SECTION_BEGIN:<profile>]]` for composed
+  reports; `section_sep=space` flows sections instead of one page per section.
+- **Composed reports**: one `[T]` report can mix section profiles. A `[S]`
+  section may declare `profile: <name>` and carry its own standards, components,
+  CMC, conformity, unit, resolution, and procedure. Core dispatches each section
+  to its profile engine while still owning GUM, `U`, CMC floor, gates,
+  conformity evaluation, and the result envelope.
 
 See `SKILL.md` for the full workflow and `references/` for details.
 

@@ -109,10 +109,58 @@ def profile_spec(profile):
             row_groups[str(prefix)] = [str(f) for f in ((spec or {}).get("fields") or [])]
     return {
         "name": profile or "general",
+        "profiles": [profile or "general"],
         "manifest": manifest,
         "scalars": scalars,
         "row_groups": row_groups,
     }
+
+
+def profile_specs(profiles):
+    """Return the union token registry for one or more profiles."""
+    names = []
+    for name in profiles or ["general"]:
+        value = str(name or "general")
+        if value not in names:
+            names.append(value)
+    if len(names) == 1:
+        return profile_spec(names[0])
+    scalars = set()
+    row_groups = {}
+    for name in names:
+        spec = profile_spec(name)
+        scalars.update(spec["scalars"])
+        for prefix, fields in spec["row_groups"].items():
+            if prefix in row_groups and row_groups[prefix] != fields:
+                raise ValueError(
+                    f"row group {prefix!r} differs between composed profiles"
+                )
+            row_groups[prefix] = fields
+    return {
+        "name": ",".join(names),
+        "profiles": names,
+        "manifest": None,
+        "scalars": scalars,
+        "row_groups": row_groups,
+    }
+
+
+def template_profiles(template_path=None, override=None):
+    """Return profiles allowed by a template meta header."""
+    base = override or (template_profile(template_path) if template_path else "general")
+    names = [base]
+    meta = {}
+    if template_path:
+        try:
+            with open(template_path, encoding="utf-8-sig") as handle:
+                meta = parse_meta_comment(handle.read())
+        except OSError:
+            meta = {}
+    for item in str(meta.get("profiles") or "").split(","):
+        value = item.strip()
+        if value and value not in names:
+            names.append(value)
+    return names
 
 
 def token_kind(token, spec):
@@ -512,8 +560,21 @@ def _profile_has_compute_hook(profile):
     return isinstance(hooks, dict) and "compute" in (hooks.get("functions") or [])
 
 
-def load_sample_data(profile, needs_multi=False):
+def load_sample_data(profile, needs_multi=False, template_path=None):
     profile = profile or "general"
+    if template_path:
+        try:
+            with open(template_path, encoding="utf-8-sig") as handle:
+                meta = parse_meta_comment(handle.read())
+            sample_ref = str(meta.get("sample") or "").strip()
+        except OSError:
+            sample_ref = ""
+        if sample_ref:
+            path = sample_ref if os.path.isabs(sample_ref) else os.path.join(ROOT, sample_ref)
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f"template sample not found: {path}")
+            return _read_json(path), path
+        meta = {}
     if profile == "general":
         name = "input.multisection.json" if needs_multi else "input.example.json"
         path = os.path.join(ROOT, "examples", name)
@@ -621,6 +682,22 @@ def inspect_template_source(source, spec):
     for marker in markers:
         if marker in allowed_simple:
             name = marker
+        elif marker.startswith("SECTION_BEGIN:"):
+            target = marker.split(":", 1)[1].strip()
+            allowed_profiles = spec.get("profiles") or [spec.get("name") or "general"]
+            if target == "*" or target in allowed_profiles:
+                name = "SECTION_BEGIN"
+            else:
+                issues.append({
+                    "severity": "error",
+                    "code": "unknown_section_profile",
+                    "marker": marker,
+                    "message": (
+                        f"{marker} profile {target!r} is not declared in the "
+                        "template profiles header."
+                    ),
+                })
+                continue
         elif marker.startswith("INSTRUMENTS_BEGIN:"):
             role = marker.split(":", 1)[1].strip().lower()
             if role in ("standard", "environment"):
@@ -726,7 +803,7 @@ def inspect_template_source(source, spec):
 
     import render as render_mod  # local import avoids a circular module load
     section_blocks = list(render_mod.SECTION_BLOCK_RE.finditer(source))
-    section_begin_count = source.count("[[SECTION_BEGIN]]")
+    section_begin_count = source.count("[[SECTION_BEGIN")
     section_end_count = source.count("[[SECTION_END]]")
     if section_begin_count != section_end_count or (
         section_begin_count and len(section_blocks) != section_begin_count
@@ -737,7 +814,7 @@ def inspect_template_source(source, spec):
                 "message": "Incomplete or out-of-order [[SECTION_BEGIN]]/[[SECTION_END]] blocks.",
             })
     for block in section_blocks:
-        content = block.group(1)
+        content = block.group(2)
         if not content.strip():
             issues.append({
                 "severity": "error", "code": "empty_section_block",
@@ -958,8 +1035,10 @@ def check_template_file(template_path, profile=None, variant=None,
         return report
     report["template_sha256"] = sha256_file(template_path)
 
+    template_profile_names = template_profiles(template_path, inferred_profile)
+    report["profiles"] = template_profile_names
     try:
-        spec = profile_spec(inferred_profile)
+        spec = profile_specs(template_profile_names)
     except Exception as exc:
         issues.append({
             "severity": "error", "code": "profile_missing",
@@ -1047,7 +1126,8 @@ def check_template_file(template_path, profile=None, variant=None,
     sample_data = None
     try:
         sample_data, sample_path = load_sample_data(
-            inferred_profile, markers["needs_multi_section"]
+            inferred_profile, markers["needs_multi_section"],
+            template_path=template_path,
         )
     except Exception as exc:
         issues.append({
@@ -1145,11 +1225,13 @@ def write_template_lock(template_path, profile=None, variant=None,
         raise SystemExit("An approver name is required to write template.lock.json.")
     import render as render_mod
     source = render_mod.load_template(path)
-    spec = profile_spec(profile)
+    profiles = template_profiles(path, profile)
+    spec = profile_specs(profiles)
     tokens, markers, _ = inspect_template_source(source, spec)
     lock = {
         "id": tid,
         "profile": profile,
+        "profiles": profiles,
         "variant": variant,
         "template_sha256": sha256_file(path),
         "tokens": tokens,
@@ -1239,7 +1321,9 @@ def show_template(ref):
         "verification": None,
     }
     try:
-        spec = profile_spec(profile)
+        profiles = template_profiles(path, profile)
+        spec = profile_specs(profiles)
+        info["profiles"] = profiles
         import render as render_mod
         source = render_mod.load_template(path)
         tokens, markers, issues = inspect_template_source(source, spec)
@@ -1622,12 +1706,13 @@ def preview_template(ref, profile=None, force=False):
             "profile": profile,
             "issues": report["issues"],
         }
-    spec = profile_spec(profile)
+    profiles = template_profiles(path, profile)
+    spec = profile_specs(profiles)
     import render as render_mod
     source = render_mod.load_template(path)
     _, markers, _ = inspect_template_source(source, spec)
     sample_data, sample_path = load_sample_data(
-        profile, markers["needs_multi_section"]
+        profile, markers["needs_multi_section"], template_path=path,
     )
     key_source = (
         sha256_file(path)
@@ -1662,11 +1747,22 @@ def preview_template(ref, profile=None, force=False):
         }
     os.makedirs(folder, exist_ok=True)
     marked = _preview_marked_source(source)
+    meta_line = ""
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            meta_match = META_RE.search(handle.read())
+        if meta_match:
+            meta_line = meta_match.group(0).strip() + "\n"
+    except OSError:
+        pass
+    # Keep the kalibrasi-template meta header on the temporary preview copy;
+    # load_template() strips comments, and render.py reads section options from
+    # that header.
     # No leading dot: TeX Live's default openout_any=p refuses to write the
     # .aux file for dot-files, so a ".preview_*.tex" name fails under XeLaTeX.
     temp_path = os.path.join(os.path.dirname(path), f"preview_tmp_{os.getpid()}_{key}.tex")
     with open(temp_path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(marked)
+        handle.write(meta_line + marked)
     tmp_pdf = os.path.join(folder, "render.pdf")
     try:
         rendered, stderr = _render_sample(temp_path, sample_data, tmp_pdf)

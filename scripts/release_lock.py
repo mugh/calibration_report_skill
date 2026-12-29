@@ -38,7 +38,11 @@ def run_checks():
             py_compile.compile(path, doraise=True)
         except py_compile.PyCompileError as exc:
             errors.append(f"compile failed {rel}: {exc}")
-    for rel in ("examples/input.example.json", "examples/input.multisection.json"):
+    for rel in (
+        "examples/input.example.json",
+        "examples/input.multisection.json",
+        "examples/input.composed.json",
+    ):
         path = os.path.join(ROOT, rel)
         if not os.path.isfile(path):
             continue

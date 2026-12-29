@@ -38,7 +38,8 @@ SECTION_BEGIN = "[[SECTION_BEGIN]]"
 SECTION_END = "[[SECTION_END]]"
 TOKEN_RE = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
 SECTION_BLOCK_RE = re.compile(
-    r"\[\[SECTION_BEGIN\]\](.*?)\[\[SECTION_END\]\]", re.S
+    r"\[\[SECTION_BEGIN(?::([A-Za-z0-9_.-]+))?\]\](.*?)\[\[SECTION_END\]\]",
+    re.S,
 )
 ROWS_BLOCK_RE = re.compile(
     r"\[\[ROWS_BEGIN(?::([A-Za-z0-9_]+))?\]\](.*?)\[\[ROWS_END\]\]",
@@ -311,6 +312,24 @@ def normalize_template_syntax(text):
     text = RAW_TOKEN_RE.sub(fix_token, text)
     text = BRACKET_MARKER_RE.sub(fix_brackets, text)
     return WRAPPED_MARKER_RE.sub(lambda match: match.group(1) + "\n", text)
+
+
+def template_meta(path):
+    """Parse the kalibrasi-template meta header before comment stripping."""
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            source = handle.read()
+    except OSError:
+        return {}
+    match = re.search(r"^%\s*kalibrasi-template:\s*(.*)$", source, re.M)
+    if not match:
+        return {}
+    meta = {}
+    for item in match.group(1).split():
+        if "=" in item:
+            key, value = item.split("=", 1)
+            meta[key.strip()] = value.strip()
+    return meta
 
 
 def load_template(path):
@@ -646,6 +665,7 @@ def build_section_values(data, result, index):
         prefix + "NUMBER": str(index),
         prefix + "COUNT": str(len(result.get("points", []))),
         prefix + "RESULT_MODE": result.get("result_mode", ""),
+        prefix + "PROFILE": result.get("profile") or data.get("profile") or "general",
     })
     return values
 
@@ -707,23 +727,28 @@ def escape_latex(value):
     return "".join(TEX_ESCAPES.get(char, char) for char in str(value))
 
 
-def expand_sections_tex(text, count):
-    """Clone ``[[SECTION_BEGIN]]`` blocks ``count`` times with S#_ prefixes."""
-    if SECTION_BEGIN not in text and SECTION_END not in text:
+def expand_sections_tex(text, count, profiles=None, separator=None):
+    """Clone ``[[SECTION_BEGIN]]`` blocks ``count`` times with S#_ prefixes.
+
+    ``[[SECTION_BEGIN:<profile>]]`` only clones for sections whose result
+    profile matches; the actual section number is preserved in the S#_ prefix.
+    """
+    if "[[SECTION_BEGIN" not in text and SECTION_END not in text:
         return text, False
     blocks = list(SECTION_BLOCK_RE.finditer(text))
     if not blocks:
         raise SystemExit("Section markers are incomplete or out of order.")
     if (
-        text.count(SECTION_BEGIN) != len(blocks)
+        text.count("[[SECTION_BEGIN") != len(blocks)
         or text.count(SECTION_END) != len(blocks)
     ):
         raise SystemExit(
             "Section markers are incomplete. Every [[SECTION_BEGIN]] needs a "
             "matching [[SECTION_END]]."
         )
-    if not blocks[0].group(1).strip():
+    if any(not block.group(2).strip() for block in blocks):
         raise SystemExit("A block between section markers is empty.")
+    profile_list = list(profiles or [])
 
     def prefix_bare_row_tokens(piece, number):
         return re.sub(
@@ -733,19 +758,29 @@ def expand_sections_tex(text, count):
         )
 
     def replace(match):
-        block = match.group(1)
+        target = match.group(1)
+        block = match.group(2)
         if block.startswith("\n"):
             block = block[1:]
         if block.endswith("\n"):
             block = block[:-1]
+        if target and target not in ("*", "all"):
+            numbers = [
+                number for number in range(1, count + 1)
+                if number <= len(profile_list)
+                and str(profile_list[number - 1]) == target
+            ]
+        else:
+            numbers = list(range(1, count + 1))
         pieces = []
-        for number in range(1, count + 1):
+        for number in numbers:
             piece = block if number == 1 else block.replace("S1_", f"S{number}_")
             pieces.append(prefix_bare_row_tokens(piece, number))
-        return "\n\\clearpage\n".join(pieces)
+        joiner = separator if separator is not None else "\n\\clearpage\n"
+        return joiner.join(pieces)
 
     expanded = SECTION_BLOCK_RE.sub(replace, text)
-    if SECTION_BEGIN in expanded or SECTION_END in expanded:
+    if "[[SECTION_BEGIN" in expanded or SECTION_END in expanded:
         raise SystemExit("Section markers are incomplete or out of order.")
     return expanded, True
 
@@ -1236,7 +1271,7 @@ def compile_latex(template_path, source, pdf_path, extra_assets=None):
 
 
 def render_document(template_path, values, limits, group_limits, section_count,
-                    pdf_path, result, data):
+                    pdf_path, result, data, profiles=None):
     template_path = os.path.abspath(template_path)
     if not template_path.lower().endswith(".tex"):
         raise SystemExit(
@@ -1244,7 +1279,11 @@ def render_document(template_path, values, limits, group_limits, section_count,
             f"longer supported: {template_path}"
         )
     source = load_template(template_path)
-    text, expanded = expand_sections_tex(source, section_count)
+    sep_mode = template_meta(template_path).get("section_sep", "page")
+    separator = "\n\\par\\vspace{1.5em}\n" if sep_mode == "space" else None
+    text, expanded = expand_sections_tex(
+        source, section_count, profiles=profiles, separator=separator
+    )
     text = expand_instruments_tex(text, merge_standards(data))
     text, logo_info, logo_latex, extra_assets = prepare_logo(
         text, template_path, result, data
@@ -1404,7 +1443,13 @@ def render_multi(args, data, result, common, sections, pdf_path):
         values["RESOLUTION"] = "Per section"
 
     source = load_template(args.template)
-    expanded_text, expanded = expand_sections_tex(source, len(sections))
+    profiles = [
+        section_result.get("profile") or (data.get("profile") or "general")
+        for section_result in section_results
+    ]
+    expanded_text, expanded = expand_sections_tex(
+        source, len(sections), profiles=profiles
+    )
     preview_tokens = set(TOKEN_RE.findall(expanded_text))
     if not any(re.match(r"S\d+_", token) for token in preview_tokens):
         raise SystemExit(
@@ -1422,7 +1467,7 @@ def render_multi(args, data, result, common, sections, pdf_path):
             group_limits[f"S{index}_{key}"] = value
     rendered = render_document(
         args.template, values, limits, group_limits, len(sections),
-        pdf_path, result, data,
+        pdf_path, result, data, profiles=profiles,
     )
     warnings = []
     logo_info = rendered["logo"]
@@ -1563,7 +1608,8 @@ def main():
         raise SystemExit("No computed points to render.")
 
     source = load_template(args.template)
-    _, expanded = expand_sections_tex(source, 1)
+    single_profile = result.get("profile") or data.get("profile") or "general"
+    _, expanded = expand_sections_tex(source, 1, profiles=[single_profile])
     values = build_values(data, result)
     limits = {"": len(points)}
     if expanded:
@@ -1576,7 +1622,7 @@ def main():
     rendered = render_document(
         args.template, values, limits,
         group_limits, 1,
-        pdf_path, result, data,
+        pdf_path, result, data, profiles=[single_profile],
     )
     prefix = "S1_" if expanded else ""
     warnings = []

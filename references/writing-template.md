@@ -46,7 +46,8 @@ and do not fill fields the user did not design.
 3. Edit the `.tex` using only tokens registered in `terms/core.json` and the
    active profile `terms.tokens` (prefix profile tokens with `<PROFILE>_`).
    Use `{{ISO17025_LOGO}}` for the accreditation logo. Markers:
-   - `[[SECTION_BEGIN]]`/`[[SECTION_END]]` to repeat a block per section;
+   - `[[SECTION_BEGIN]]`/`[[SECTION_END]]` to repeat a block per section, or
+     `[[SECTION_BEGIN:<profile>]]` for only sections using that profile;
    - `[[ROWS_BEGIN]]`/`[[ROWS_END]]` (or `[[ROWS_BEGIN:<GROUP_>]]`) to repeat a
      table row per point/profile row group;
    - `[[INSTRUMENTS_BEGIN]]`/`[[INSTRUMENTS_END]]` (or

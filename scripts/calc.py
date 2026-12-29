@@ -13,6 +13,7 @@ Usage:
 
 import argparse
 import atexit
+import copy
 import json
 import math
 import os
@@ -898,6 +899,31 @@ def build_calc_multi(data, result):
         raw_std_dec = ctx["raw_std_dec"]
         result_dec = ctx["result_dec"]
         result_label = ctx["result_label"]
+        section_profile = ctx["result"].get("profile") or "general"
+
+        if section_profile != "general":
+            manifest, hooks, _folder = load_profile(section_profile)
+            if hooks is not None and hasattr(hooks, "calc"):
+                holder.para(
+                    f"SECTION {number} \u2014 {ctx['section'].get('label')}",
+                    bold=True, size="13pt", pageBreakBefore="true",
+                    spaceBefore="0pt", spaceAfter="3pt",
+                )
+                section_data = section_view(common, ctx["section"])
+                section_data["profile"] = section_profile
+                for key, value in (manifest.get("defaults") or {}).items():
+                    section_data.setdefault(key, value)
+                calc_result = ctx["result"]
+                frequency = (
+                    ((section_data.get("profile_txt") or {}).get("keys") or {}).get("frequency")
+                )
+                if frequency is not None:
+                    calc_result = copy.deepcopy(calc_result)
+                    for point in calc_result.get("points") or []:
+                        point["setpoint"] = frequency
+                blocks = (hooks.calc(section_data, calc_result, manifest) or {}).get("blocks") or []
+                append_calc_blocks(holder, blocks)
+                continue
 
         holder.para(
             f"SECTION {number} \u2014 {ctx['section'].get('label')}",
@@ -1109,24 +1135,8 @@ def build_calc_multi(data, result):
     return holder.source()
 
 
-def build_calc_profile(data, result, manifest, hooks):
-    """Render a profile-specific calculation sheet from hook blocks.
-
-    Hook ``calc(data, result, manifest)`` returns ``{"blocks": [...]}``.
-    Supported blocks: heading, para, table.
-    """
-    content = hooks.calc(data, result, manifest) or {}
-    blocks = content.get("blocks") or []
-
-    holder = Builder()
-    holder.para(
-        "CALIBRATION CALCULATION SHEET",
-        bold=True, size="16pt", align="center", spaceAfter="2pt",
-    )
-    holder.para(
-        "Internal document for review and traceability. Not a calibration certificate.",
-        italic=True, size="8.5pt", align="center", spaceAfter="8pt",
-    )
+def append_calc_blocks(holder, blocks):
+    """Append profile hook calculation blocks to a Builder."""
     for block in blocks:
         kind = block.get("type", "para")
         if kind == "table":
@@ -1154,6 +1164,27 @@ def build_calc_profile(data, result, manifest, hooks):
                 spaceBefore=block.get("spaceBefore", "0pt"),
                 spaceAfter=block.get("spaceAfter", "2pt"),
             )
+
+
+def build_calc_profile(data, result, manifest, hooks):
+    """Render a profile-specific calculation sheet from hook blocks.
+
+    Hook ``calc(data, result, manifest)`` returns ``{"blocks": [...]}``.
+    Supported blocks: heading, para, table.
+    """
+    content = hooks.calc(data, result, manifest) or {}
+    blocks = content.get("blocks") or []
+
+    holder = Builder()
+    holder.para(
+        "CALIBRATION CALCULATION SHEET",
+        bold=True, size="16pt", align="center", spaceAfter="2pt",
+    )
+    holder.para(
+        "Internal document for review and traceability. Not a calibration certificate.",
+        italic=True, size="8.5pt", align="center", spaceAfter="8pt",
+    )
+    append_calc_blocks(holder, blocks)
     holder.para(
         "This document is generated automatically by the calibration-report-skill skill. "
         "Use it with the original certificate and raw data for traceability audit.",

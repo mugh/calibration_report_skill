@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.5 (2026-12-29)
+
+- Core composition: one report can mix section profiles. A `[S]` section may
+  declare `profile: <name>`, use that profile's keys/table/tokens, and is
+  dispatched to its own calculation engine while core still owns GUM/U/CMC,
+  conformity, standards gates, and envelope. Sections carry their own
+  standards, components, CMC, conformity, unit, resolution, and procedure.
+- Template composition: template meta may declare `profiles=general,time`;
+  validation merges token registries. `[[SECTION_BEGIN:<profile>]]` repeats
+  only matching sections while keeping their real `S#_` index. New core token
+  `{{S#_PROFILE}}`. Per-section profile row groups and calculation blocks are
+  supported.
+- New template `lab_field_recorder` for field recorder reports: repeated
+  temperature sections plus one time profile test at the end.
+
 ## 0.9.4 (2026-12-28)
 
 - Normalize lowercase/mixed-case `n/a` input to canonical `N/A` for text
