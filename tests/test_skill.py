@@ -18,6 +18,7 @@ import engine  # noqa: E402
 import preflight  # noqa: E402
 import render  # noqa: E402
 import template_registry  # noqa: E402
+import terms  # noqa: E402
 import txt_input  # noqa: E402
 
 
@@ -403,14 +404,6 @@ class RegressionTests(unittest.TestCase):
         result = compute.compute(data)
         self.assertTrue(result["ok"], result["blockers"])
 
-    def test_profile_time_example_if_present(self):
-        path = ROOT / "user" / "profiles" / "time" / "tests" / "input.example.json"
-        if not path.is_file():
-            self.skipTest("user profile time is not installed in this checkout")
-        data = json.loads(path.read_text())
-        result = compute.compute(data)
-        self.assertTrue(result["ok"], result["blockers"])
-
     def test_show_logo_only_above_half_scope(self):
         data = json.loads((ROOT / "examples" / "input.example.json").read_text())
         for lo, hi, expected in ((0, 600, True), (0, 25, False), (0, 35, True), (0, 5, False)):
@@ -702,71 +695,179 @@ class DateFormatTests(unittest.TestCase):
 
 
 class CompositionTests(unittest.TestCase):
-    def test_composed_general_and_time_report(self):
-        path = ROOT / "examples" / "input.composed.json"
-        data = json.loads(path.read_text())
+    def _install_fixture_profile(self):
+        import shutil
+        import tempfile
+        folder = tempfile.mkdtemp(prefix="fixture_profile_")
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        profile_dir = os.path.join(folder, "fixture")
+        os.makedirs(profile_dir)
+        manifest = {
+            "name": "fixture",
+            "version": "1.0.0",
+            "result_schema_version": 1,
+            "description": "Test-only minimal profile for core composition tests.",
+            "defaults": {"result_mode": "deviation"},
+            "terms": {
+                "keys": {"factor": {"type": "number"}},
+                "table": {
+                    "label_column": "side",
+                    "columns": ["start", "end"],
+                    "row_labels": ["uut", "standard"],
+                },
+                "tokens": {
+                    "scalars": {"FIXTURE_LABEL": "fixture label"},
+                    "row_groups": {"RAW_": {"fields": ["NO"]}},
+                },
+            },
+            "hooks": {
+                "file": "hooks.py",
+                "functions": ["validate", "compute", "present"],
+            },
+        }
+        hooks = """from collections import UserDict
+
+
+def validate(data, manifest):
+    return []
+
+
+def compute(data, api, manifest):
+    points = []
+    for item in data.get("points") or []:
+        uut = [float(x) for x in item.get("uut", [])]
+        std = [float(x) for x in item.get("std", [])]
+        uut_mean = api["mean"](uut)
+        std_mean = api["mean"](std)
+        deviation = uut_mean - std_mean
+        points.append({
+            "setpoint": float(item["setpoint"]),
+            "uut_readings": uut,
+            "std_readings": std,
+            "std_readings_raw": std,
+            "std_mean_raw": std_mean,
+            "std_mean": std_mean,
+            "std_corrected": std_mean,
+            "uut_mean": uut_mean,
+            "deviation": deviation,
+            "correction": -deviation,
+            "result_value": deviation,
+            "uut_resolution": (data.get("uut") or {}).get("resolution"),
+        })
+    label = data.get("label") or "Fixture"
+    return {"sections": [{
+        "id": label,
+        "label": label,
+        "quantity": data.get("quantity") or label,
+        "unit": data.get("unit") or "",
+        "std_unit": data.get("unit") or "",
+        "result_mode": data.get("result_mode") or "deviation",
+        "points": points,
+        "conformity": data.get("conformity") or {
+            "enabled": False, "mode": "simple", "tolerance": None,
+            "guard": None, "rule_text": "", "basis": "standard",
+        },
+        "profile_tokens": {"FIXTURE_LABEL": label},
+        "profile_row_groups": {"RAW_": len(points)},
+    }]}
+
+
+def present(result, manifest):
+    return UserDict({})
+"""
+        with open(os.path.join(profile_dir, "profile.json"), "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(manifest))
+        with open(os.path.join(profile_dir, "hooks.py"), "w", encoding="utf-8") as handle:
+            handle.write(hooks)
+        old_terms_dir = terms.PROFILES_DIR
+        old_compute_dir = compute.PROFILES_DIR
+        terms.PROFILES_DIR = folder
+        compute.PROFILES_DIR = folder
+        self.addCleanup(setattr, terms, "PROFILES_DIR", old_terms_dir)
+        self.addCleanup(setattr, compute, "PROFILES_DIR", old_compute_dir)
+
+    def test_composed_general_and_fixture_report(self):
+        self._install_fixture_profile()
+        base = base_data()
+        data = copy.deepcopy(base)
+        data["sections"] = [
+            {
+                "label": "Voltage",
+                "unit": "V",
+                "quantity": "Voltage",
+                "points": copy.deepcopy(base["points"]),
+                "standards": copy.deepcopy(base["standards"]),
+                "components": copy.deepcopy(base["components"]),
+                "cmc": [{"lo": 0, "hi": 10, "u": 0.01}],
+            },
+            {
+                "profile": "fixture",
+                "label": "Fixture",
+                "unit": "V",
+                "quantity": "Fixture",
+                "points": [{"setpoint": 10, "uut": [10.2], "std": [10.0]}],
+                "standards": copy.deepcopy(base["standards"]),
+                "components": copy.deepcopy(base["components"]),
+                "cmc": [{"lo": 0, "hi": 10, "u": 0.5}],
+            },
+        ]
         result = compute.compute(data)
         self.assertTrue(result["ok"], result["blockers"])
-        self.assertEqual(len(result["sections"]), 3)
+        self.assertEqual(len(result["sections"]), 2)
         self.assertEqual(
             [section.get("profile") for section in result["sections"]],
-            ["general", "general", "time"],
+            ["general", "fixture"],
         )
-        temp = result["sections"][0]
-        time = result["sections"][-1]
-        self.assertEqual(temp["points"][0]["cmc"], 0.37)
-        self.assertEqual(time["points"][0]["cmc"], 0.42)
-        self.assertEqual(time["points"][0]["U_report_2sf"], 0.42)
-        self.assertIn("TIME_ABSOLUTE_ACCURACY_S_PER_MIN", time["profile_tokens"])
-        self.assertEqual(time["profile_row_groups"]["RAW_"], 3)
+        self.assertEqual(result["sections"][0]["points"][0]["cmc"], 0.01)
+        fixture = result["sections"][-1]
+        self.assertEqual(fixture["points"][0]["cmc"], 0.5)
+        self.assertEqual(fixture["profile_tokens"]["FIXTURE_LABEL"], "Fixture")
+        self.assertEqual(fixture["profile_row_groups"]["RAW_"], 1)
 
     def test_section_profile_parsing(self):
+        self._install_fixture_profile()
         text = (
-            "result: deviation\n"
-            "tgl: 28 dec 2026\n"
-            "trm: 28 dec 2026\n"
-            "tek: Tech\n"
-            "app: App\n"
+            "result_mode: deviation\n"
+            "calibration_date: 28 dec 2026\n"
+            "received_date: 28 dec 2026\n"
+            "technician: Tech\n"
+            "approver: App\n"
             "[t]\n"
-            "id: T1\n"
-            "unit: deg c\n"
-            "res: 0.1\n"
+            "asset_id: T1\n"
+            "unit: V\n"
+            "resolution: 0.1\n"
             "[s]\n"
             "quantity: Temp\n"
-            "sp inst std1\n"
-            "100 100 100.1\n"
+            "setpoint uut standard1\n"
+            "10 10 10.1\n"
             "[s]\n"
-            "profile: time\n"
-            "type: countup\n"
-            "unit: s\n"
-            "res: 0.01\n"
-            "freq: 1000\n"
-            "display_seconds: 1 30 60\n"
-            "display_minutes: 1 30 60\n"
-            "display_hours: 1 2 3\n"
+            "profile: fixture\n"
+            "factor: 2\n"
             "side start1 end1\n"
-            "inst 2.19 52:27\n"
-            "std_s 10.717 52:36.38\n"
+            "uut 1 2\n"
+            "standard 1 2\n"
         )
         parsed = txt_input.parse_text(text, "<test>")
         sections = parsed[0]["data"]["sections"]
-        self.assertEqual(sections[-1].get("profile"), "time")
-        self.assertEqual(sections[-1]["profile_txt"]["keys"]["frequency"], 1000)
-        self.assertEqual(sections[-1]["profile_txt"]["tables"][0]["label_column"], "side")
+        self.assertEqual(sections[-1].get("profile"), "fixture")
+        self.assertEqual(sections[-1]["profile_txt"]["keys"]["factor"], 2)
+        self.assertEqual(
+            sections[-1]["profile_txt"]["tables"][0]["label_column"], "side"
+        )
 
     def test_profile_filtered_section_expansion_keeps_indices(self):
         text = (
-            "[[SECTION_BEGIN:general]]G{{S1_PROFILE}}[[SECTION_END]]"
-            "[[SECTION_BEGIN:time]]T{{S1_PROFILE}}[[SECTION_END]]"
+            "[[SECTION_BEGIN:alpha]]A{{S1_PROFILE}}[[SECTION_END]]"
+            "[[SECTION_BEGIN:beta]]B{{S1_PROFILE}}[[SECTION_END]]"
         )
         expanded, ok = render.expand_sections_tex(
-            text, 3, profiles=["general", "general", "time"]
+            text, 3, profiles=["alpha", "alpha", "beta"]
         )
         self.assertTrue(ok)
-        self.assertIn("G{{S1_PROFILE}}", expanded)
-        self.assertIn("G{{S2_PROFILE}}", expanded)
-        self.assertIn("T{{S3_PROFILE}}", expanded)
-        self.assertNotIn("T{{S1_PROFILE}}", expanded)
+        self.assertIn("A{{S1_PROFILE}}", expanded)
+        self.assertIn("A{{S2_PROFILE}}", expanded)
+        self.assertIn("B{{S3_PROFILE}}", expanded)
+        self.assertNotIn("B{{S1_PROFILE}}", expanded)
 
 
 if __name__ == "__main__":
