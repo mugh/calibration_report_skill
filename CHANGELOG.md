@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.6 (2026-12-29)
+
+- Conformity percentage tolerance at zero basis (for example `10% * setpoint`
+  at setpoint 0) is skipped per point as `NOT_EVALUATED`, not treated as a
+  missing-value blocker or fail. The point is excluded from the overall
+  conformity result, and templates receive an explicit `N/A` tolerance.
+
 ## 0.9.5 (2026-12-29)
 
 - Core composition: one report can mix section profiles. A `[S]` section may

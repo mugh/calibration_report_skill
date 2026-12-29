@@ -960,6 +960,7 @@ def _compute_one(data):
 
         point_tolerance = None
         point_tolerance_error = None
+        tolerance_not_applicable = False
         tolerance_expr = None
         if point.get("tolerance") not in (None, ""):
             override = point.get("tolerance")
@@ -999,6 +1000,7 @@ def _compute_one(data):
             tol_ref = basis_reference(tolerance_basis, sp, corrected_std, uut_mean)
             if tol_ref is None or abs(tol_ref) < 1e-15:
                 point_tolerance = None
+                tolerance_not_applicable = True
 
         guard = 0.0
         if conformity_mode == "guardband" and conformity_plan["guard"] not in (None, ""):
@@ -1065,6 +1067,7 @@ def _compute_one(data):
             "U_report": U_report,
             "U_report_2sf": round_sig(U_report, 2),
             "tolerance": point_tolerance,
+            "tolerance_not_applicable": tolerance_not_applicable,
             "status": status,
             "decimals": {
                 "uut": uut_dec,
@@ -1074,8 +1077,11 @@ def _compute_one(data):
         })
 
     if conformity_enabled and results:
-        statuses = [p["status"] for p in results]
-        if "FAIL" in statuses:
+        evaluated = [p for p in results if p.get("tolerance") is not None]
+        statuses = [p["status"] for p in evaluated]
+        if not statuses:
+            overall = "NOT_EVALUATED"
+        elif "FAIL" in statuses:
             overall = "FAIL"
         elif "INDETERMINATE" in statuses:
             overall = "INDETERMINATE"
@@ -1143,6 +1149,10 @@ def _aggregate_overall(section_results):
         return "FAIL"
     if "INDETERMINATE" in statuses:
         return "INDETERMINATE"
+    if any(status == "PASS" for status in statuses) and all(
+        status in ("PASS", "NOT_EVALUATED") for status in statuses
+    ):
+        return "PASS"
     if all(status == "PASS" for status in statuses):
         return "PASS"
     return "NOT_EVALUATED"

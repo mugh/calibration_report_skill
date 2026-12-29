@@ -627,7 +627,10 @@ def build_values(data, result):
         values[f"R{index}_RESULT"] = result_text
         values[f"R{index}_ERROR_PERCENT"] = fmt(point.get("error_percent"), 2)
         values[f"R{index}_UNCERTAINTY"] = fmt_u(point.get("U_report_2sf"))
-        values[f"R{index}_TOLERANCE"] = fmt(point.get("tolerance"), res_dec)
+        if point.get("tolerance_not_applicable"):
+            values[f"R{index}_TOLERANCE"] = ExplicitValue("N/A")
+        else:
+            values[f"R{index}_TOLERANCE"] = fmt(point.get("tolerance"), res_dec)
         values[f"R{index}_RESOLUTION"] = fmt(
             uut_res, result.get("uut", {}).get("decimals")
         )

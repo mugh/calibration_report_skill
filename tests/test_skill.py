@@ -140,6 +140,28 @@ class ConformityNegativeTests(unittest.TestCase):
         self.assertAlmostEqual(point["error_percent"], 25.0, places=9)
         self.assertGreaterEqual(point["error_percent"], 0.0)
 
+    def test_percent_tolerance_zero_basis_is_skipped(self):
+        data = base_data()
+        data["conformity"] = {
+            "enabled": True, "mode": "simple",
+            "tolerance": "10% * setpoint", "guard": "0", "rule_text": "",
+        }
+        data["points"] = [
+            {"setpoint": 0, "uut": [0.4], "std": [0.1]},
+            {"setpoint": 10, "uut": [10.0], "std": [10.0]},
+        ]
+        result = compute.compute(data)
+        self.assertTrue(result["ok"], result["blockers"])
+        zero, ten = result["points"]
+        self.assertIsNone(zero["tolerance"])
+        self.assertTrue(zero["tolerance_not_applicable"])
+        self.assertEqual(zero["status"], "NOT_EVALUATED")
+        self.assertEqual(ten["status"], "PASS")
+        self.assertEqual(result["overall"], "PASS")
+        values = render.build_values(data, result)
+        self.assertIsInstance(values["R1_TOLERANCE"], render.ExplicitValue)
+        self.assertEqual(values["R1_TOLERANCE"], "N/A")
+
     def test_component_ui_is_absolute(self):
         data = base_data()
         data["components"] = [{
