@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.8 (2026-12-30)
+
+- Add `report_only` profile flag for checklist/report profiles with no
+  measurement points and no uncertainty budget. TXT input does not require a
+  data table, and rendering accepts an empty point list for these profiles.
+- Accept `-` or `N/A` for standards input as an empty list.
+
 ## 0.9.7 (2026-12-29)
 
 - Add `coverage_factor_mode` input (`2` default fixed K=2, `dof` uses

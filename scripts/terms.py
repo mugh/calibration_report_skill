@@ -172,8 +172,8 @@ def load_local_naming(user_path=None):
     return merged
 
 
-def load_profile_terms(profile_name):
-    """Return the manifest terms block for a profile (empty when absent)."""
+def load_profile_manifest(profile_name):
+    """Return one profile manifest object (empty when absent or invalid)."""
     if not profile_name or profile_name == "general":
         return {}
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", str(profile_name)):
@@ -186,8 +186,18 @@ def load_profile_terms(profile_name):
             manifest = json.load(handle)
     except (OSError, ValueError):
         return {}
-    terms = manifest.get("terms")
+    return manifest if isinstance(manifest, dict) else {}
+
+
+def load_profile_terms(profile_name):
+    """Return the manifest terms block for a profile (empty when absent)."""
+    terms = load_profile_manifest(profile_name).get("terms")
     return terms if isinstance(terms, dict) else {}
+
+
+def profile_report_only(profile_name):
+    """True when a profile declares a report-only result without points."""
+    return bool(load_profile_manifest(profile_name).get("report_only"))
 
 
 def resolve_key(raw_key, profile, local_maps, registry=None):

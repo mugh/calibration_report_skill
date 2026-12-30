@@ -188,6 +188,8 @@ def _json_value(text, what, line, source=None):
 
 def _standard_objects(text, role, line, source=None):
     raw = str(text).strip()
+    if raw.upper() in ("-", "N/A", "NA"):
+        return []
     if raw.startswith("[") or raw.startswith("{"):
         value = _json_value(raw, f"{role} standards", line, source)
         items = value if isinstance(value, list) else [value]
@@ -970,6 +972,10 @@ def parse_text(text, source="<input>", name="input.txt", local_maps=None):
                 )
             for section in sections:
                 has_points_key = "points" in section.keys
+                section_profile = _effective_profile(
+                    file_scope, tool.get("group"), tool, section
+                )
+                section_report_only = terms.profile_report_only(section_profile)
                 if section.table is not None and has_points_key:
                     raise TxtInputError(
                         section.keys["points"]["line"],
@@ -977,7 +983,12 @@ def parse_text(text, source="<input>", name="input.txt", local_maps=None):
                         "one data source",
                         source,
                     )
-                if section.table is None and not has_points_key and "points" not in outer_entries:
+                if (
+                    section.table is None
+                    and not has_points_key
+                    and "points" not in outer_entries
+                    and not section_report_only
+                ):
                     raise TxtInputError(
                         section.line,
                         f"section {section.label or index!r} has no data table "
@@ -991,6 +1002,10 @@ def parse_text(text, source="<input>", name="input.txt", local_maps=None):
                     )
         else:
             has_points_key = "points" in outer_entries
+            tool_profile = _effective_profile(
+                file_scope, tool.get("group"), tool, tool_scope
+            )
+            tool_report_only = terms.profile_report_only(tool_profile)
             if tool_scope.table is not None and has_points_key:
                 raise TxtInputError(
                     outer_entries["points"]["line"],
@@ -998,7 +1013,11 @@ def parse_text(text, source="<input>", name="input.txt", local_maps=None):
                     "data source",
                     source,
                 )
-            if tool_scope.table is None and not has_points_key:
+            if (
+                tool_scope.table is None
+                and not has_points_key
+                and not tool_report_only
+            ):
                 raise TxtInputError(
                     tool["line"],
                     f"tool {tool['label'] or index!r} has no data table or "

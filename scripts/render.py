@@ -25,7 +25,7 @@ import sys
 import tempfile
 from datetime import date
 
-from compute import normalize_sections, require_release_lock, section_view
+from compute import load_profile, normalize_sections, require_release_lock, section_view
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -1613,7 +1613,12 @@ def main():
         raise SystemExit(2)
 
     points = result.get("points", [])
-    if not points:
+    report_only = False
+    profile_name = result.get("profile") or data.get("profile") or "general"
+    if profile_name != "general" and not points:
+        manifest, _hooks, _folder = load_profile(profile_name)
+        report_only = bool(manifest.get("report_only"))
+    if not points and not report_only:
         raise SystemExit("No computed points to render.")
 
     source = load_template(args.template)

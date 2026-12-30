@@ -41,6 +41,7 @@ Recommended fields:
 | Field | Meaning |
 |---|---|
 | `description`, `applies_to` | purpose, instrument types/quantity/raw type |
+| `report_only` | optional boolean; profile returns a report with zero measurement points (no uncertainty budget). TXT parsing does not require a data table and rendering accepts empty `points`. Templates must not rely on point tokens. |
 | `defaults` | input defaults merged under the user's explicit input |
 | `standards` | required standard functions/roles and units |
 | `presentation` | named variants with fields and row groups; default variant |
