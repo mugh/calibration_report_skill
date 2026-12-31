@@ -22,7 +22,10 @@ Lower local model such as qwen3:32b, nemotron 3.5 super vl or gemma4:31b wont gi
 
 Opencode free tier give you free access to deepseek 4.1 flash 1214.
 
-Per run it can cost you around 100k-200k token with mostly consumed for input and cached. Output quite minimal, because AI mostly read the input data, read reference. In output side only fixing/completing TXT input data and executing run.py. From my test one .txt could consist more than 1 instruments acalibration data and its not changed much token usage so put as much calibration data into 1 .txt. Also having a well written data (having all required label) will also save you some tokens. 
+Per run it can cost you around 100k-200k token with mostly consumed for input and cached. Output quite minimal, because AI mostly read the input data, read reference. 
+In output side only fixing/completing TXT input data and executing run.py. 
+From my test one .txt could consist more than 1 instruments calibration data and its not changed much token usage. So put as much calibration data into 1 .txt. 
+Also having a well written data (having all required label) will also save you some tokens. 
 
 ## Installation
 
@@ -160,9 +163,10 @@ a general-route template is a user template locked by the user/lab like any
 other template.
 
 ## Report Template Creation
-SKill accept template from docx or latex. Docx will be converted to .tex and placeholder will be decided by AI. User can review the result and asking for improvement afterwards.
-Converting template from docx to .tex needed more powerful model, giving template in .tex is much more easier for lighter models. 
+SKill accept template from docx or latex. Docx will be converted to .tex and placeholder will be decided by AI. User can review the result and asking for improvement afterwards, use model with vision capabilities to make changes easier by giving screenshots.
+Template also support multisection, ask ai to make multisection for an area (eg. data table) to support calibration of instruments with multi functions. The multisection can be on each new page, or continue from previous table with some pacing
 
+Converting template from docx to .tex needed more powerful model, giving template in .tex is much more easier for lighter models. 
 Better approach is asking claude sonnet or using gemini hydrogen from google ai studio playground to convert from docx to latex and use it as base for template creation.
 
 ## Maintenance and locks
