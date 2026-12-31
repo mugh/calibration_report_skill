@@ -16,6 +16,14 @@ the user-owned `user/` folder and are set up once through onboarding.
 - Tectonic (preferred) or XeLaTeX for PDF compilation
 - poppler (`pdfinfo`, `pdftotext`, `pdffonts`) for QA
 
+## Models Suggestion and Token Usage
+From test, the skill at minimum should be run by model in same tier as deepseek 4.1 flash, mimo 2.6 flash or glm 5.3 flash.
+Lower local model such as qwen3:32b, nemotron 3.5 super vl or gemma4:31b wont give good result.
+
+Opencode free tier give you free access to deepseek 4.1 flash 1214.
+
+Per run it can cost you around 100k-200k token with mostly consumed for input and cached. Output quite minimal, because AI mostly read the input data, read reference. In output side only fixing/completing TXT input data and executing run.py. From my test one .txt could consist more than 1 instruments acalibration data and its not changed much token usage so put as much calibration data into 1 .txt. Also having a well written data (having all required label) will also save you some tokens. 
+
 ## Installation
 
 Place/clone this repository in your agent's skills directory, for example:
@@ -150,6 +158,12 @@ No templates or profiles are shipped with the skill. Onboarding
 when the method or raw data differs from general. General has no profile lock;
 a general-route template is a user template locked by the user/lab like any
 other template.
+
+## Report Template Creation
+SKill accept template from docx or latex. Docx will be converted to .tex and placeholder will be decided by AI. User can review the result and asking for improvement afterwards.
+Converting template from docx to .tex needed more powerful model, giving template in .tex is much more easier for lighter models. 
+
+Better approach is asking claude sonnet or using gemini hydrogen from google ai studio playground to convert from docx to latex and use it as base for template creation.
 
 ## Maintenance and locks
 
