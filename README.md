@@ -169,6 +169,97 @@ Template also support multisection, ask ai to make multisection for an area (eg.
 Converting template from docx to .tex needed more powerful model, giving template in .tex is much more easier for lighter models. 
 Better approach is asking claude sonnet or using gemini hydrogen from google ai studio playground to convert from docx to latex and use it as base for template creation.
 
+## Profile Creation
+Skill core come with general calibration calculation -> deviation/error = instruments data - (standard data + standard correction) (correction also supprorted). Standard correction determintation available with 2 approach, interpolation or nearest point, with default on interpolation. 
+Most of calibration will have this kind of data and calculation, but some were not. Profile come to the scene, you can as AI to create a profile for a specifc calibration with specific data and calculation.
+To make profile creation easier, gives AI a detailed explanation, a templates and uncertainty component.
+
+Explanation Example for time calibration
+
+    # user data example
+    profile: time
+    result: deviation
+    Tech: Mughni Yumashar
+    app: xxxx
+    date: 22 December 2026
+    term: 22 dec 2026
+        
+    cal_location: Lab
+    temp: 25.32 26.68
+    rh: 57.3 57.5
+    grav: n/a
+    baro: n/a
+    env_std: SN1234
+    
+    std: SN2929
+    procedure: xxxx
+    toll: 1 s/min
+    addref:-
+    
+    rep_second: 1 30 60
+    rep_minute: 1 30 60
+    rep_hour: 1 2 3
+    
+    [t]
+    id: sn8888
+    res: 0.01
+    frequency: 1000 Hz
+    test_time: 60 min
+    type: countup
+    
+    inst:
+    start1 end1 start2 end2 start3 end3
+    2.19 52:27 3.190 52:28 4.190 52:29
+    
+    std_s:
+    start1 end1 start2 end2 start3 end3
+    10,717 52:36.38 11,717 52:37,378 12,717 52:38,378
+    
+    std_f:
+    start1 end1 start2 end2 start3 end3
+    10717 3156378 10717 3156378 10717 3156378
+    
+    #Logic
+    1. The user provides instrument data in time, can be expressed in seconds (e.g., 10.98), minutes and seconds (e.g., 50:20.78), or hours, minutes, and seconds (e.g., 2:30:29.89).
+    2. Reference (standard) data can be expressed in terms of time—as described in point 1—or as a frequency (in Hz).
+    3. The calibration technique employed is based on intervals; specifically, the data used consists of the average time interval (in seconds) for the reference standard and the average time interval (in seconds) for the instrument under calibration.
+    
+    # Calculation
+    ## Converting frequency to time
+    Use the frequency value as a base. In the example above, the frequency value is 1000. To convert a reference value—for instance, 31,563,780—into time, follow these steps:
+    1. Calculate the base value: 60 × frequency = 60,000.
+    2. Divide the frequency value to be converted by this base: 31,563,780 / 60,000 = 526.063.
+    3. Convert to seconds by multiplying by 60: 526.063 × 60 = 31,563.78
+    
+    ## Calculating the reference correction value
+    Two reference standards are used: a frequency generator and a frequency counter.
+    To determine the correction, use the values ​​corresponding to the frequency—in this case, find the correction for each standard at 1000 Hz.
+    To convert the frequency correction into a time correction, use the following formula:
+    T = ((1/F) + (frequency generator correction) + (frequency counter/timer correction)) - (1/F), where F is the frequency (1000 Hz).
+    T represents the time correction. Example:
+    Counter Timer correction: 0.0025 Hz
+    Frequency generator correction: 0.00010 Hz
+    The resulting correction in terms of time is:
+    (freq + Counter Timer correction + Frequency generator correction)
+    1000 + 0.0025 + 0.00010 = 1000.0026 Hz
+    T = (1 / 1000.0026) - (1 / 1000)
+    T = 0.000999974 – 0.001; T = -0.0000000026 s
+    
+    ## Calculating relative and absolute accuracy values
+    Before calculating the deviation/correction, it is essential to determine the relative accuracy value.
+    For instance, if a test is conducted over a 3-hour interval (based on the `test_time` value from the user data) and the difference between the stopwatch and the standard is 5 minutes, the relative accuracy is 5 / (3 * 60) = 0.0277, or 2.77%.
+    
+    This value is used to derive the Absolute Accuracy in s/min (relative accuracy * 60), which is then compared against the tolerance value.
+    
+    The relative accuracy value is also used to calculate the deviation/correction for the final report (in seconds). The displayed setpoint value corresponds to the data provided by the user (`rep_second`, `rep_minute`, `rep_hour`).
+    
+    ## Support for count-up and count-down
+    Reports can cover two types—count-up, count-down, or both.
+    The only difference lies in the start and end points of the instrument.
+
+
+Uncertainty is not part of profile, uncertainty calculation done by core, any calibrarion the way uncertainty calculated are the same, what different were the components.
+
 ## Maintenance and locks
 
 Development flags (`KALIBRASI_DEV=1`, `KALIBRASI_PROFILE_DEV=1`,
