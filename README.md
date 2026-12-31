@@ -120,7 +120,7 @@ The workflow follows the principles of ISO/IEC 17025:2017. AI is only an
 assistant tool: calculations are deterministic Python, and verification,
 review and approval stay with authorized people.
 
-1. **Equipment and traceability (6.4, 6.5):** only allowed, unexpired
+1. **Equipment and traceability (6.4, 6.5):** only unexpired
    standards are used, with no extrapolation of corrections.
 2. **Uncertainty (7.6):** GUM method using the laboratory's own uncertainty
    components, with CMC floor.
