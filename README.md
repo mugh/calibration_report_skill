@@ -175,7 +175,7 @@ Standard correction determination available with 2 approach, interpolation or ne
 
 Most of calibration will have this kind of data and calculation, but some were not thus profile come to the scene. User can ask AI to create a profile for a specific calibration with specific data and calculation.
 
-To make profile creation easier, gives AI a detailed explanation, a templates and uncertainty component.
+To make profile creation easier, gives AI a detailed explanation, a templates and uncertainty component. Use plan mode first to align understanding between you and AI.
 
 Explanation example for time calibration
 
