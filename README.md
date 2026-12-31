@@ -171,13 +171,13 @@ Better approach is asking claude sonnet or using gemini hydrogen from google ai 
 
 ## Profile Creation
 Skill core come with general calibration calculation -> deviation/error = instruments data - (standard data + standard correction) (correction also supported). 
-Standard correction determintation available with 2 approach, interpolation or nearest point, with default on interpolation.
+Standard correction determination available with 2 approach, interpolation or nearest point, with default on interpolation.
 
-Most of calibration will have this kind of data and calculation, but some were not. Profile come to the scene, you can ask AI to create a profile for a specific calibration with specific data and calculation.
+Most of calibration will have this kind of data and calculation, but some were not thus profile come to the scene. User can ask AI to create a profile for a specific calibration with specific data and calculation.
 
 To make profile creation easier, gives AI a detailed explanation, a templates and uncertainty component.
 
-Explanation Example for time calibration
+Explanation example for time calibration
 
     # user data example
     profile: time
