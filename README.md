@@ -170,7 +170,7 @@ Converting template from docx to .tex needed more powerful model, giving templat
 Better approach is asking claude sonnet or using gemini hydrogen from google ai studio playground to convert from docx to latex and use it as base for template creation.
 
 ## Profile Creation
-Skill core come with general calibration calculation -> deviation/error = instruments data - (standard data + standard correction) (correction also supprorted). 
+Skill core come with general calibration calculation -> deviation/error = instruments data - (standard data + standard correction) (correction also supported). 
 Standard correction determintation available with 2 approach, interpolation or nearest point, with default on interpolation.
 
 Most of calibration will have this kind of data and calculation, but some were not. Profile come to the scene, you can ask AI to create a profile for a specific calibration with specific data and calculation.
