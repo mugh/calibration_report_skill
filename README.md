@@ -163,8 +163,8 @@ a general-route template is a user template locked by the user/lab like any
 other template.
 
 ## Report Template Creation
-SKill accept template from docx or latex. Docx will be converted to .tex and placeholder will be decided by AI. User can review the result and asking for improvement afterwards, use model with vision capabilities to make changes easier by giving screenshots.
-Template also support multisection, ask ai to make multisection for an area (eg. data table) to support calibration of instruments with multi functions. The multisection can be on each new page, or continue from previous table with some pacing
+Skill accept template from docx or latex. Docx will be converted to .tex and placeholder will be decided by AI. User can review the result and asking for improvement afterwards, use model with vision capabilities to make changes easier by giving screenshots.
+Template also support multisection, ask ai to make multisection for an area (eg. data table) to support calibration of instruments with multi functions. The multisection can be on each new page, or continue from previous table with some spacing
 
 Converting template from docx to .tex needed more powerful model, giving template in .tex is much more easier for lighter models. 
 Better approach is asking claude sonnet or using gemini hydrogen from google ai studio playground to convert from docx to latex and use it as base for template creation.
